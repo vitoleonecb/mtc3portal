@@ -15,7 +15,7 @@ import {
     CreateButton,
     WhenWhereRow,
 } from "../Buttons.jsx";
-import { RAW_CHARACTERS } from "../components/card-characters.jsx";
+import { TroupeCardFigure, selectTroupeCast } from "../components/TroupeFigure.jsx";
 import { createRng, pickFrom } from "../utils/random.js";
 import { ClockIcon, LocationIcon, LockSVG } from "../Icons.jsx";
 import { LockedTooltip } from "../components/ui/locked-tooltip.jsx";
@@ -279,8 +279,7 @@ export function WorkshopModules() {
     const pendingModulesExists = modules.some((module) => module.workshop_module_status === 'pending');
 
     // Random-but-stable-per-mount decoration map. Roughly 1 in 4 modules
-    // gets a character on each page load. Decorations now use only the
-    // premade raw SVG characters.
+    // gets a character on each page load, subject to the three-figure cap.
     const moduleDecorations = useMemo(() => {
         const DECORATION_PROB = 0.25;
         const placements = [
@@ -291,34 +290,26 @@ export function WorkshopModules() {
         ];
 
         const map = {};
+        let castCount = 0;
         modules.forEach((mod) => {
             const rng = createRng(`module-${mod.workshop_module_id}-${location.key}`);
             if (rng() < DECORATION_PROB) {
                 const placement = pickFrom(rng, placements);
                 if (!placement) return;
 
-                const RawChar = pickFrom(rng, RAW_CHARACTERS);
-                if (RawChar) {
-                    // Mostly small/medium; big characters ~10% of the time.
-                    const bigChance = 0.1;
-                    let scale;
-                    if (rng() < bigChance) {
-                      const t = rng();
-                      scale = 1.4 + t * 1.0; // big
-                    } else {
-                      const t = rng();
-                      scale = 0.2 + (t * t) * 1.0; // small/medium, skewed small
-                    }
+                const cast = selectTroupeCast(rng);
+                if (castCount < 3) {
+                    castCount += 1;
 
                     map[mod.workshop_module_id] = (
                       <div
-                        className={`cardDecoration ${placement}`}
+                        className={`cardDecoration ${placement} mtc-troupe-depth-${cast.depth}`}
                         style={{
-                          transform: `scale(${scale})`,
+                          transform: "none",
                           transformOrigin: "center center",
                         }}
                       >
-                        <RawChar />
+                        <TroupeCardFigure cast={cast} />
                       </div>
                     );
                 }

@@ -1,6 +1,6 @@
 import React, { useMemo } from "react";
 import { MainNavCard } from "../Buttons.jsx";
-import { RAW_CHARACTERS } from "../components/card-characters.jsx";
+import { TroupeCardFigure, selectTroupeCast } from "../components/TroupeFigure.jsx";
 import { createRng, pickFrom } from "../utils/random.js";
 import { useLocation } from "react-router-dom";
 
@@ -26,6 +26,7 @@ export function NavPage() {
     ];
 
     const decoratedNavItems = useMemo(() => {
+      let castCount = 0;
       return navItems.map((item) => {
         const rng = createRng(`nav-${item.id}-${locationKey}`);
         const DECORATION_PROB = 0.35; // about 1 in 3 cards gets a character
@@ -33,27 +34,19 @@ export function NavPage() {
         let decoration = null;
         if (rng() < DECORATION_PROB) {
           const placement = pickFrom(rng, placements);
-          const RawChar = pickFrom(rng, RAW_CHARACTERS);
-          if (placement && RawChar) {
-            const bigChance = 0.1;
-            let scale;
-            if (rng() < bigChance) {
-              const t = rng();
-              scale = 1.2 + t * 0.8; // larger hero
-            } else {
-              const t = rng();
-              scale = 0.4 + t * 0.6; // mostly small/medium
-            }
+          const cast = selectTroupeCast(rng);
+          if (placement && castCount < 3) {
+            castCount += 1;
 
             decoration = (
               <div
-                className={`cardDecoration ${placement}`}
+                className={`cardDecoration ${placement} mtc-troupe-depth-${cast.depth}`}
                 style={{
-                  transform: `scale(${scale})`,
+                  transform: "none",
                   transformOrigin: "center center",
                 }}
               >
-                <RawChar />
+                <TroupeCardFigure cast={cast} />
               </div>
             );
           }

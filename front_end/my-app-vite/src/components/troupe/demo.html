@@ -1,0 +1,38 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Troupe demo</title>
+<link rel="stylesheet" href="troupe.css">
+<style>
+  body{margin:0;font:16px/1.5 system-ui,sans-serif;background:#fff;color:#231a17}
+  header,footer{position:relative;background:#140c11;color:#f6ede4;padding:16px 24px 96px}
+  footer{padding:24px}
+  main{padding:24px;max-width:1100px;margin:0 auto}
+  .stage{height:320px;border-radius:16px;background:linear-gradient(#2a1820,#1c1117 76%,#8c5b36 76%);overflow:hidden;--tr-floor:6%}
+  button{font:inherit;padding:10px 18px;border-radius:999px;border:0;background:#e7b03c;cursor:pointer}
+</style>
+</head>
+<body>
+<header>
+  Site header
+  <div data-troupe-lane="header" data-troupe-size="84"></div>
+</header>
+<main>
+  <p>Every page load casts new figures. <button id="again" type="button">Reshuffle</button></p>
+  <div class="stage" data-troupe-stage data-troupe-size="160"></div>
+  <pre id="log"></pre>
+</main>
+<footer>
+  <div data-troupe-lane="footer" data-troupe-edge="top" data-troupe-size="80"></div>
+  Site footer
+</footer>
+<script src="troupe.js"></script>
+<script>
+  const log = document.getElementById('log');
+  const troupe = Troupe.mount({ onCast: list => { log.textContent = JSON.stringify(list, null, 2); } });
+  document.getElementById('again').addEventListener('click', () => troupe.reshuffle());
+</script>
+</body>
+</html>

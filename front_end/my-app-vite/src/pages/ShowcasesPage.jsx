@@ -7,7 +7,7 @@ import { Heading1, Heading2 } from "../Headings.jsx";
 import { CreateButton } from "../Buttons.jsx";
 import { ShowcaseCard } from "../components/ShowcaseCard.jsx";
 import { MysqlDateInput } from "../DateInput.jsx";
-import { RAW_CHARACTERS } from "../components/card-characters.jsx";
+import { TroupeCardFigure, selectTroupeCast } from "../components/TroupeFigure.jsx";
 import { createRng, pickFrom } from "../utils/random.js";
 import { ArchiveViewToggle } from "../components/ArchiveViewToggle.jsx";
 
@@ -178,28 +178,22 @@ export function ShowcasesPage() {
             "cardDecoration-edge-left",
         ];
         const map = {};
+        let castCount = 0;
         showcases.forEach((showcase) => {
             const rng = createRng(`showcase-${showcase.showcase_id}-${locationKey}`);
             if (rng() < DECORATION_PROB) {
                 const placement = pickFrom(rng, placements);
                 if (!placement) return;
-                const RawChar = pickFrom(rng, RAW_CHARACTERS);
-                if (RawChar) {
-                    const bigChance = 0.1;
-                    let scale;
-                    if (rng() < bigChance) {
-                        const t = rng();
-                        scale = 1.4 + t * 1.0;
-                    } else {
-                        const t = rng();
-                        scale = 0.2 + (t * t) * 1.0;
-                    }
+                const cast = selectTroupeCast(rng);
+                if (castCount < 3) {
+                    castCount += 1;
+
                     map[showcase.showcase_id] = (
                         <div
-                            className={`cardDecoration ${placement}`}
-                            style={{ transform: `scale(${scale})`, transformOrigin: "center center" }}
+                            className={`cardDecoration ${placement} mtc-troupe-depth-${cast.depth}`}
+                            style={{ transform: "none", transformOrigin: "center center" }}
                         >
-                            <RawChar />
+                            <TroupeCardFigure cast={cast} />
                         </div>
                     );
                 }

@@ -1,6 +1,7 @@
 import React, { useMemo, useEffect, useState } from "react";
 import { createRng, pickFrom } from "../utils/random.js";
 import { FADED_BG_SHAPES } from "./background-shapes.jsx";
+import { TroupeWallpaperFigure, selectTroupeCast } from "./TroupeFigure.jsx";
 
 // How many tiles to generate based on a simple density label.
 // We keep the counts modest so the scroll-linked background stays
@@ -58,6 +59,15 @@ function generateDocumentTiles(variant, density, seed) {
     });
   }
 
+  // A separate seeded stream leaves existing shape coordinates unchanged.
+  const troupeRng = createRng(`${seed ?? `${variant}-${density}`}-troupe`);
+  const candidates = tiles.slice();
+  const limit = Math.min(candidates.length, candidates.length >= 5 ? 2 : 1);
+  for (let i = 0; i < limit; i += 1) {
+    const idx = Math.floor(troupeRng() * candidates.length);
+    const chosen = candidates.splice(idx, 1)[0];
+    chosen.troupeCast = selectTroupeCast(troupeRng, "wallpaper");
+  }
   return tiles;
 }
 
@@ -183,14 +193,20 @@ export function ScrollBackgroundLayer({
             transform={`translate(${el.cx} ${el.cy}) rotate(${el.rotation}) scale(${el.scale})`}
             opacity={el.opacity}
           >
-            {Shape ? (
-              <Shape />
-            ) : (
-              <circle cx={0} cy={0} r={4} fill="rgba(210, 164, 120, 0.6)" />
-            )}
+            {Shape ? <Shape /> : <circle cx={0} cy={0} r={4} fill="rgba(210, 164, 120, 0.6)" />}
           </g>
         );
       })}
+      <g className="mtc-troupe-wall-layer">
+        {inViewTiles.filter(el => el.troupeCast).map(el => {
+          const { cx, cy } = el;
+          return (
+            <g key={el.key} transform={`translate(${cx} ${cy}) rotate(${el.rotation}) scale(${el.scale})`}>
+              <TroupeWallpaperFigure cast={el.troupeCast} />
+            </g>
+          );
+        })}
+      </g>
     </svg>
   );
 }

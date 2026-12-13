@@ -1,0 +1,106 @@
+/* Troupe styles. Every class is prefixed tr- so nothing collides with the site. */
+
+/* ---------- layout: lanes (routes) and stages ---------- */
+[data-troupe-lane]{position:absolute;left:0;right:0;height:0;pointer-events:none;z-index:5}
+[data-troupe-lane]:not([data-troupe-edge=top]){bottom:0}   /* walkers stand on the bottom edge of the parent */
+[data-troupe-lane][data-troupe-edge=top]{top:0}            /* ...or on its top edge */
+[data-troupe-stage]{position:relative}
+.tr-walker{position:absolute;bottom:calc(var(--tr-h,80px) * -.046);left:var(--tr-rest,40%);height:var(--tr-h,80px);
+  animation:tr-travel var(--tr-dur,20s) linear var(--tr-delay,0s) infinite;pointer-events:none}
+.tr-walker.tr-rtl{animation-direction:reverse}
+@keyframes tr-travel{from{left:-12%}to{left:104%}}
+.tr-actor{position:absolute;bottom:calc(var(--tr-floor,8%) - var(--tr-h,160px) * .046);height:var(--tr-h,160px);pointer-events:none;z-index:2}
+.tr-walker .tr-fig,.tr-actor .tr-fig{height:100%;width:auto}
+
+/* ---------- the figure ---------- */
+.tr-fig{display:block;overflow:visible}
+.tr-fig g{transform-box:view-box}
+.tr-paused *{animation-play-state:paused!important}
+
+/* walk / carry */
+.tr-a-walk .tr-legL,.tr-a-carry .tr-legL{animation:tr-kickL .9s ease-in-out infinite}
+.tr-a-walk .tr-legR,.tr-a-carry .tr-legR{animation:tr-kickR .9s ease-in-out infinite}
+.tr-a-walk .tr-root,.tr-a-carry .tr-root{animation:tr-bob .45s ease-in-out infinite alternate}
+.tr-a-walk .tr-head,.tr-a-carry .tr-head{animation:tr-nod .9s ease-in-out infinite alternate}
+.tr-a-walk .tr-armB,.tr-a-carry .tr-armB{animation:tr-swing .9s ease-in-out infinite alternate}
+.tr-a-walk .tr-armF,.tr-a-carry .tr-armF{animation:tr-swing .9s ease-in-out infinite alternate-reverse}
+.tr-a-carry .tr-prop{animation:tr-wob .9s ease-in-out infinite alternate}
+@keyframes tr-kickL{0%,50%,100%{transform:none}25%{transform:rotate(11deg)}}
+@keyframes tr-kickR{0%,50%,100%{transform:none}75%{transform:rotate(-11deg)}}
+@keyframes tr-bob{to{transform:translateY(-5px)}}
+@keyframes tr-nod{from{transform:rotate(-4deg)}to{transform:rotate(4deg)}}
+@keyframes tr-swing{from{transform:rotate(-9deg)}to{transform:rotate(9deg)}}
+@keyframes tr-wob{from{transform:rotate(-5deg)}to{transform:rotate(5deg)}}
+@keyframes tr-sway{from{transform:rotate(-2.5deg)}to{transform:rotate(2.5deg)}}
+
+/* idle */
+.tr-a-idle .tr-body{animation:tr-sway 3.2s ease-in-out infinite alternate}
+.tr-a-idle .tr-head{animation:tr-nod 2.6s ease-in-out infinite alternate}
+.tr-a-idle .tr-arm{animation:tr-swing 3.6s ease-in-out infinite alternate}
+
+/* wave */
+.tr-a-wave .tr-armB{animation:tr-wave 1.8s ease-in-out infinite}
+.tr-a-wave .tr-head{animation:tr-tilt 1.8s ease-in-out infinite}
+.tr-a-wave .tr-body{animation:tr-sway 3.6s ease-in-out infinite alternate}
+@keyframes tr-wave{0%,100%{transform:none}15%,45%{transform:rotate(calc(var(--tr-wd,1)*32deg))}30%,60%{transform:rotate(calc(var(--tr-wd,1)*14deg))}75%{transform:rotate(calc(var(--tr-wd,1)*30deg))}}
+@keyframes tr-tilt{0%,100%{transform:none}30%,70%{transform:rotate(-7deg)}}
+
+/* hop */
+.tr-a-hop .tr-root{animation:tr-hop 1.3s ease-in-out infinite}
+.tr-a-hop .tr-head{animation:tr-nod .65s ease-in-out infinite alternate}
+@keyframes tr-hop{0%,85%,100%{transform:none}12%{transform:scaleY(.9)}40%{transform:translateY(-28px) scaleY(1.04)}62%{transform:none}70%{transform:scaleY(.94)}}
+
+/* rehearse */
+.tr-a-rehearse .tr-head{animation:tr-declaim 2.4s ease-in-out infinite}
+.tr-a-rehearse .tr-body{animation:tr-lean 2.4s ease-in-out infinite}
+.tr-a-rehearse .tr-armB{animation:tr-gesture 2.4s ease-in-out infinite}
+@keyframes tr-declaim{0%,100%{transform:none}20%{transform:rotate(-12deg)}45%{transform:rotate(6deg)}65%{transform:rotate(-8deg)}}
+@keyframes tr-lean{0%,100%{transform:none}25%,60%{transform:rotate(4deg)}}
+@keyframes tr-gesture{0%,100%{transform:none}20%,50%{transform:rotate(calc(var(--tr-wd,1)*22deg))}}
+
+/* hands up */
+.tr-a-raise .tr-arm{transform:rotate(calc(var(--tr-wd,1)*160deg));animation:tr-pump .8s ease-in-out infinite alternate}
+.tr-a-raise .tr-armF{animation-delay:-.4s}
+.tr-a-raise .tr-head{transform:rotate(calc(var(--tr-fc,1)*-6deg))}
+.tr-a-raise .tr-root{animation:tr-bob .8s ease-in-out infinite alternate}
+@keyframes tr-pump{from{transform:rotate(calc(var(--tr-wd,1)*168deg))}to{transform:rotate(calc(var(--tr-wd,1)*142deg))}}
+
+/* squat */
+.tr-a-squat .tr-legs{animation:tr-sqL 2.6s ease-in-out infinite}
+.tr-a-squat .tr-body{animation:tr-sqB 2.6s ease-in-out infinite}
+.tr-a-squat .tr-arm{animation:tr-sqA 2.6s ease-in-out infinite}
+@keyframes tr-sqL{0%,100%{transform:none}40%,65%{transform:scale(1.28,.62)}}
+@keyframes tr-sqB{0%,100%{transform:none}40%,65%{transform:translateY(var(--tr-sq))}}
+@keyframes tr-sqA{0%,100%{transform:none}40%,65%{transform:rotate(calc(var(--tr-fc,1)*-70deg))}}
+
+/* sit (chair drawn by the script) */
+.tr-a-sit .tr-body{transform:translateY(var(--tr-st))}
+.tr-a-sit .tr-lap{transform:translateY(var(--tr-st)) rotate(calc(var(--tr-fc,1)*-80deg)) scaleY(.66);animation:tr-dangle 2.8s ease-in-out infinite alternate}
+@keyframes tr-dangle{to{transform:translateY(var(--tr-st)) rotate(calc(var(--tr-fc,1)*-68deg)) scaleY(.66)}}
+.tr-a-sit .tr-arm{transform:rotate(calc(var(--tr-fc,1)*-25deg))}
+.tr-a-sit .tr-head{animation:tr-nod 3s ease-in-out infinite alternate}
+.tr-a-sit .tr-legR{animation:tr-kickR 2.8s ease-in-out infinite}
+
+/* write (clipboard + pen drawn by the script) */
+.tr-a-write .tr-armF{transform:rotate(calc(var(--tr-fc,1)*-38deg));animation:tr-scrib .5s ease-in-out infinite}
+@keyframes tr-scrib{0%,100%{transform:rotate(calc(var(--tr-fc,1)*-38deg))}25%{transform:rotate(calc(var(--tr-fc,1)*-33deg))}50%{transform:rotate(calc(var(--tr-fc,1)*-40deg))}75%{transform:rotate(calc(var(--tr-fc,1)*-35deg))}}
+.tr-a-write .tr-armB{transform:rotate(calc(var(--tr-fc,1)*-30deg))}
+.tr-a-write .tr-head{transform:rotate(calc(var(--tr-fc,1)*8deg))}
+.tr-a-write .tr-body{animation:tr-sway 4s ease-in-out infinite alternate}
+.tr-a-write .tr-scrawl{stroke-dasharray:20;animation:tr-scrawl 3s linear infinite}
+@keyframes tr-scrawl{from{stroke-dashoffset:20}to{stroke-dashoffset:0}}
+
+/* climb (ladder drawn by the script) */
+.tr-a-climb .tr-root{animation:tr-climb 4s ease-in-out infinite alternate}
+@keyframes tr-climb{to{transform:translateY(-64px)}}
+.tr-a-climb .tr-legL{animation:tr-kickL .8s ease-in-out infinite}
+.tr-a-climb .tr-legR{animation:tr-kickR .8s ease-in-out infinite}
+.tr-a-climb .tr-armB{transform:rotate(calc(var(--tr-wd,1)*150deg));animation:tr-reach .8s ease-in-out infinite alternate}
+.tr-a-climb .tr-armF{transform:rotate(calc(var(--tr-wd,1)*150deg));animation:tr-reach .8s ease-in-out infinite alternate-reverse}
+@keyframes tr-reach{from{transform:rotate(calc(var(--tr-wd,1)*168deg))}to{transform:rotate(calc(var(--tr-wd,1)*122deg))}}
+
+/* ---------- reduced motion: everything holds still, walkers park ---------- */
+@media (prefers-reduced-motion:reduce){
+  .tr-fig *,.tr-walker{animation:none!important}
+  .tr-walker{left:var(--tr-rest,40%)}
+}

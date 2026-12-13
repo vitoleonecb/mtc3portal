@@ -9,7 +9,7 @@ import { Heading1, Heading2, CurrentWorkshopHeading, UpcomingWorkshopsHeading, P
 import { CreateButton } from "../Buttons.jsx";
 import { DropDown } from "../Buttons.jsx";
 import { WorkshopCard } from "../Buttons.jsx";
-import { RAW_CHARACTERS } from "../components/card-characters.jsx";
+import { TroupeCardFigure, selectTroupeCast } from "../components/TroupeFigure.jsx";
 import { createRng, pickFrom } from "../utils/random.js";
 import { MysqlDateInput } from "../DateInput.jsx";
 import { useOverlay } from "../context/OverlayContext.jsx";
@@ -281,6 +281,7 @@ export function WorkshopsPage() {
           "cardDecoration-edge-left",
         ];
         const map = {};
+        let castCount = 0;
 
         workshopsList.forEach((workshop) => {
             const rng = createRng(`workshop-${workshop.workshop_id}-${locationKey}`);
@@ -288,31 +289,20 @@ export function WorkshopsPage() {
                 const placement = pickFrom(rng, placements);
                 if (!placement) return;
 
-                // Always use one of the four raw SVG characters.
-                const RawChar = pickFrom(rng, RAW_CHARACTERS);
-                if (RawChar) {
-                    // Mostly small/medium; big characters ~10% of the time.
-                    const bigChance = 0.1;
-                    let scale;
-                    if (rng() < bigChance) {
-                      // Big: bias toward upper range 1.4x–2.4x
-                      const t = rng();
-                      scale = 1.4 + t * 1.0;
-                    } else {
-                      // Small/medium: 0.2x–1.2x, skewed toward smaller with t^2
-                      const t = rng();
-                      scale = 0.2 + (t * t) * 1.0;
-                    }
+                // Cast from the shared animated troupe.
+                const cast = selectTroupeCast(rng);
+                if (castCount < 3) {
+                    castCount += 1;
 
                     map[workshop.workshop_id] = (
                       <div
-                        className={`cardDecoration ${placement}`}
+                        className={`cardDecoration ${placement} mtc-troupe-depth-${cast.depth}`}
                         style={{
-                          transform: `scale(${scale})`,
+                          transform: "none",
                           transformOrigin: "center center",
                         }}
                       >
-                        <RawChar />
+                        <TroupeCardFigure cast={cast} />
                       </div>
                     );
                 }

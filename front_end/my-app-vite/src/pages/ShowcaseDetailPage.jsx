@@ -9,7 +9,7 @@ import { WorkshopCard, CreateButton, WhenWhereRow } from "../Buttons.jsx";
 import { DropDown } from "../Buttons.jsx";
 import { ClockIcon, LocationIcon } from "../Icons.jsx";
 import { Archive, Eye, UserPlus } from "lucide-react";
-import { RAW_CHARACTERS } from "../components/card-characters.jsx";
+import { TroupeCardFigure, selectTroupeCast } from "../components/TroupeFigure.jsx";
 import { createRng, pickFrom } from "../utils/random.js";
 import { MysqlDateInput } from "../DateInput.jsx";
 import { useOverlay } from "../context/OverlayContext.jsx";
@@ -289,19 +289,20 @@ export function ShowcaseDetailPage() {
             "cardDecoration-edge-right", "cardDecoration-edge-left",
         ];
         const map = {};
+        let castCount = 0;
         workshops.forEach((workshop) => {
             const rng = createRng(`workshop-${workshop.workshop_id}-${locationKey}`);
             if (rng() < DECORATION_PROB) {
                 const placement = pickFrom(rng, placements);
                 if (!placement) return;
-                const RawChar = pickFrom(rng, RAW_CHARACTERS);
-                if (RawChar) {
-                    const t = rng();
-                    const scale = rng() < 0.1 ? 1.4 + t * 1.0 : 0.2 + (t * t) * 1.0;
+                const cast = selectTroupeCast(rng);
+                if (castCount < 3) {
+                    castCount += 1;
+
                     map[workshop.workshop_id] = (
-                        <div className={`cardDecoration ${placement}`}
-                            style={{ transform: `scale(${scale})`, transformOrigin: "center center" }}>
-                            <RawChar />
+                        <div className={`cardDecoration ${placement} mtc-troupe-depth-${cast.depth}`}
+                            style={{ transform: "none", transformOrigin: "center center" }}>
+                            <TroupeCardFigure cast={cast} />
                         </div>
                     );
                 }

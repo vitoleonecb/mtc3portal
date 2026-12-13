@@ -1,0 +1,30 @@
+/* Keep the character renderer isolated from global icon and card styles. */
+.mtc-troupe-card { display: block; pointer-events: none; }
+.mtc-troupe-card > svg { display: block; max-width: none; overflow: visible; }
+.mtc-troupe-wall { pointer-events: none; opacity: 1; }
+/* Keep the existing placement classes relative to the actual card, not an empty wrapper. */
+.cardDecoration:has(> .cardDecoration > .mtc-troupe-card) { display: contents; }
+/* The wallpaper still has its original geometry on narrow screens. */
+@media (max-width: 900px) {
+  .mtc-troupe-wall { display: none; }
+}
+.mtc-troupe-fallback { display: none; }
+@media (max-width: 900px) { .mtc-troupe-fallback { display: inline; } }
+/* Pending module cards don't declare a positioning context in the current stylesheet. */
+:is(.pendingButton, .adminPendingButton):has(.mtc-troupe-card) { position: relative; overflow: visible; }
+
+/* Troupe depth bands */
+/* Override the nav-specific default, too. Negative depth must not be isolated
+   inside an opaque card stacking context: it sits behind the card surface. */
+.cardDecoration.mtc-troupe-depth-behind,
+.MainNavCardContainer .cardDecoration.mtc-troupe-depth-behind { z-index: -1; }
+.cardDecoration.mtc-troupe-depth-front,
+.MainNavCardContainer .cardDecoration.mtc-troupe-depth-front { z-index: 1; }
+/* Keep labels and controls readable above front figures. */
+:is(.completeButton, .processingButton, .pendingButton, .adminPendingButton,
+    .openButton, .workshopCardContainer, .MainNavCardContainer):has(.mtc-troupe-depth-front)
+    > :is(span, h1, div:not(.cardDecoration), svg, button, a, progress) {
+  position: relative;
+  z-index: 2;
+}
+.mtc-troupe-wall-layer { pointer-events: none; opacity: 1; }
