@@ -7,8 +7,8 @@ Scope: Step 2 of [MVP Phase 1 Starter Plan](MVP_PHASE_1_STARTER_PLAN.md).
 ## Summary and resume point
 
 - Static review: showcase/archive routes, public projections, exact-workshop previews, date gates and Stripe verification are largely implemented.
-- Manual execution: **3/66 passed; 0 failed; 0 blocked; 63 not tested.**
-- Next: **SC-004 and SC-005 — Archive showcase filtering and ordering.**
+- Manual execution: **10/66 passed; 0 failed; 0 blocked; 56 not tested.**
+- Next: **SC-011 and SC-012 — Registered participant and administrator showcase list.**
 - SC-001 passed on 2026-12-13, based on the user's manual confirmation of all expected results. No independent runtime execution or captured screenshots/API traces.
 - Do not mark a case passed merely because static code implements it. Update actual results, status, and date after each confirmed run; record failures and link defects. Retain regression/retest history.
 
@@ -56,13 +56,13 @@ Status values: PASS, FAIL, BLOCKED, NOT TESTED. Expected results are the test or
 | SC-001 | Public showcase access | Logged out, open /showcases with an upcoming showcase | No login redirect; Showcases heading; Current selected; Archive available; nearest showcase and public logistics visible; no admin controls or authentication errors | User confirmed all expected results in manual browser test | PASS | 2026-12-13 |
 | SC-002 | Current filtering | Select Current | Only future showcases appear; empty state if none | User confirmed expected behavior; no separate runtime evidence captured | PASS | 2026-12-13 |
 | SC-003 | Current ordering | Review multiple future showcases | Nearest first; additional showcases under Upcoming in chronological order | User confirmed expected behavior; no separate runtime evidence captured | PASS | 2026-12-13 |
-| SC-004 | Archive filtering | Select Archive | Only past showcases appear | — | NOT TESTED | — |
-| SC-005 | Archive ordering | Review multiple past showcases | Most recent past showcase first | — | NOT TESTED | — |
-| SC-006 | Archive refresh | Refresh while in Archive | Archive remains selected | — | NOT TESTED | — |
-| SC-007 | Browser navigation | Toggle views, use Back and Forward | Correct view restored | — | NOT TESTED | — |
-| SC-008 | Archive deep link | Open /showcases?view=archive | Archive opens immediately | — | NOT TESTED | — |
-| SC-009 | Empty archive | Use dataset with no past showcases | No archived showcases message | — | NOT TESTED | — |
-| SC-010 | Showcase card logistics | Inspect public cards | Name, description, date, time and location visible | — | NOT TESTED | — |
+| SC-004 | Archive filtering | Select Archive | Only past showcases appear | User confirmed expected results | PASS | 2026-12-13 |
+| SC-005 | Archive ordering | Review multiple past showcases | Most recent past showcase first | User confirmed expected results | PASS | 2026-12-13 |
+| SC-006 | Archive refresh | Refresh while in Archive | Archive remains selected | User confirmed expected results | PASS | 2026-12-13 |
+| SC-007 | Browser navigation | Toggle views, use Back and Forward | Correct view restored | User confirmed expected results | PASS | 2026-12-13 |
+| SC-008 | Archive deep link | Open /showcases?view=archive | Archive opens immediately | User confirmed expected results | PASS | 2026-12-13 |
+| SC-009 | Empty archive | Use dataset with no past showcases | No archived showcases message | User confirmed expected results | PASS | 2026-12-13 |
+| SC-010 | Showcase card logistics | Inspect public cards | Name, description, date, time and location visible | User confirmed expected results | PASS | 2026-12-13 |
 | SC-011 | Participant list | Repeat navigation as registered participant | Same filtering and navigation | — | NOT TESTED | — |
 | SC-012 | Admin list | Repeat navigation as admin | Creation controls appear appropriately | — | NOT TESTED | — |
 | SC-013 | Upcoming showcase detail | Open upcoming showcase | Upcoming linked workshops displayed | — | NOT TESTED | — |
@@ -132,6 +132,7 @@ Status values: PASS, FAIL, BLOCKED, NOT TESTED. Expected results are the test or
 
 - 2026-12-13: SC-001 PASS (user confirmed all expected results). SC-002/003 presented for next execution.
 - 2026-12-13: SC-002 and SC-003 PASS (user confirmed Current filtering and chronological ordering). Empty-state behavior was not separately reported. SC-004/005 next.
+- 2026-12-13: SC-004–010 PASS (user explicitly confirmed all seven tests). SC-011/012 next.
 
 ## Completion / sign-off
 
