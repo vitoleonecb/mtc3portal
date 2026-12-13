@@ -3530,7 +3530,7 @@ margin-top: 2px;
 }
 
 .homepageRunnerReviewButton:focus-visible {
-  outline: 2px solid #D2A478;
+  outline: 2px solid #000;
   outline-offset: 2px;
 }
 
@@ -3725,7 +3725,7 @@ margin-top: 2px;
 
 .publicAnalysisLockButton:focus-visible {
   box-shadow: none;
-  outline: 2px solid #D2A478;
+  outline: 2px solid #000;
   outline-offset: 3px;
 }
 
@@ -3835,11 +3835,13 @@ margin-top: 2px;
   transform: translate(-2px, 2px);
 }
 
-.archiveViewToggleButton:focus-visible,
 .archiveViewToggleButton:active {
   box-shadow: none;
   transform: translate(-4px, 4px);
-  outline: 2px solid #D2A478;
+}
+
+.archiveViewToggleButton:focus-visible {
+  outline: 2px solid #000;
   outline-offset: 3px;
 }
 
@@ -3908,11 +3910,13 @@ margin-top: 2px;
   transform: translate(-2px, 2px);
 }
 
-.publicWorkshopAction:focus-visible,
 .publicWorkshopAction:active {
   box-shadow: none;
   transform: translate(-4px, 4px);
-  outline: 2px solid #D2A478;
+}
+
+.publicWorkshopAction:focus-visible {
+  outline: 2px solid #000;
   outline-offset: 3px;
 }
 
@@ -4040,4 +4044,18 @@ margin-top: 2px;
   place-items: center;
   font-family: sans-serif;
   font-weight: lighter;
+}
+
+/* Keep browser focus outlines neutral across the portal, including native date inputs. */
+:focus {
+  outline-color: currentColor;
+}
+
+:where(button, input, select, textarea, a[href], [tabindex], [role="button"], [role="tab"]):focus:not(:focus-visible) {
+  outline: none;
+}
+
+:where(button, input, select, textarea, a[href], [tabindex], [role="button"], [role="tab"]):focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: 2px;
 }
