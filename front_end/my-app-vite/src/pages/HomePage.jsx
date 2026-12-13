@@ -356,8 +356,8 @@ export function HomePage() {
             )}
           </div>
         )}
-        {/* Login / Sign Up CTAs shown when user is not fully registered */}
-        {(!isLoggedIn || isGuest || !hasPublicWorkshop) && (
+        {/* Authentication CTAs are only shown to logged-out visitors. */}
+        {!isLoggedIn && (
           <div className="homepageCTAs">
             <Link to="login" className="linkNoUnderLine cardLink">
               <NextButton text="Log In" />
