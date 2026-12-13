@@ -76,7 +76,7 @@ export function HomepageModuleRunner({ currentWorkshop, openModules, guestToken 
   // --- Save phase state ---
   const [email, setEmail] = useState("");
   const [emailError, setEmailError] = useState("");
-  const [saveStatus, setSaveStatus] = useState(null); // null | 'saving' | 'created' | 'appended' | 'existing_user' | 'error'
+  const [saveStatus, setSaveStatus] = useState(null); // null | 'saving' | 'created' | 'appended' | 'guest_link_required' | 'existing_user' | 'error'
   const [savedCount, setSavedCount] = useState(0);
   const [rsvpEarned, setRsvpEarned] = useState(false);
 
@@ -403,6 +403,7 @@ export function HomepageModuleRunner({ currentWorkshop, openModules, guestToken 
       setRsvpEarned(earned);
       setSavedCount(savedPromptIds.length);
       setSaveStatus(finish && !earned ? "awaiting_modules" : skippedPromptIds.length ? "existing_guest_response" : status);
+      if (status === "guest_link_required") setLinkRequestEmail(email.trim());
       if (status === "created" || status === "appended") {
         const savedIds = new Set(savedPromptIds.map(Number));
         const clearedIds = activeGuestToken
@@ -449,14 +450,15 @@ export function HomepageModuleRunner({ currentWorkshop, openModules, guestToken 
     navigate(`/register?${params}`);
   };
 
-  const requestFreshLink = async () => {
-    const error = validateEmail(linkRequestEmail);
+  const requestFreshLink = async (requestedEmail) => {
+    const targetEmail = typeof requestedEmail === "string" ? requestedEmail : linkRequestEmail;
+    const error = validateEmail(targetEmail);
     if (error) { setLinkRequestStatus(error); return; }
     try {
       await axios.post(`${import.meta.env.VITE_API_URL}/homepage/guest-link`, {
-        email: linkRequestEmail.trim(), workshopId: currentWorkshop.workshopId,
+        email: targetEmail.trim(), workshopId: currentWorkshop.workshopId,
       });
-      setLinkRequestStatus("If this email has saved workshop work, a fresh link is on its way.");
+      setLinkRequestStatus("If this email has saved work or an unverified account, check your inbox for a fresh link.");
     } catch {
       setLinkRequestStatus("Could not request a new link. Please try again later.");
     }
@@ -693,7 +695,7 @@ export function HomepageModuleRunner({ currentWorkshop, openModules, guestToken 
           />
           <div className="homepageRunnerNav">
             <NextButton text="Next Module" onClick={goToNextModule} />
-            <NextButton text="Save Responses" onClick={() => setPhase("save")} />
+            <NextButton text="Finish Later" onClick={() => setPhase("save")} />
           </div>
         </div>
       </div>
@@ -730,6 +732,7 @@ export function HomepageModuleRunner({ currentWorkshop, openModules, guestToken 
       if (saveStatus === "saving") return "Saving Responses";
       if (saveStatus === "created" || saveStatus === "appended") return "Responses Saved";
       if (saveStatus === "existing_user") return "Log In to Save Responses";
+      if (saveStatus === "guest_link_required") return "Use Your Email Link";
       if (saveStatus === "existing_guest_response") return "Some Responses Already Saved";
       if (saveStatus === "error") return "Try Saving Again";
       if (saveStatus === "awaiting_modules") return "Answers Saved";
@@ -776,6 +779,16 @@ export function HomepageModuleRunner({ currentWorkshop, openModules, guestToken 
                 <div className="homepageRunnerNav">
                   <NextButton text="Log In" onClick={() => navigate("/login")} />
                 </div>
+              )}
+              {saveStatus === "guest_link_required" && (
+                <>
+                  <p className="homepageRunnerFinePrint">This email already has saved workshop work. Your new answers are still on this device. Open your emailed link to add them to your saved work.</p>
+                  <div className="homepageRunnerNav">
+                    <NextButton text="Send Fresh Link" onClick={() => requestFreshLink(email)} />
+                    {hasRemainingModules && <NextButton text="Continue Responding" onClick={goToNextModule} />}
+                  </div>
+                  {linkRequestStatus && <p className="homepageRunnerFinePrint">{linkRequestStatus}</p>}
+                </>
               )}
               {saveStatus === "existing_guest_response" && (
                 <>

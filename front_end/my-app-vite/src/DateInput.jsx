@@ -208,7 +208,7 @@ function MysqlDateOverlay({ mode, zone, initialLuxon, placeholder, onCommit, onC
             </button>
             <button
               type="button"
-              disabled={!selected}
+              disabled={!selected || (mode === "datetime" && !/^\d{2}:\d{2}$/.test(time))}
               onClick={handleCommit}
               className="createButton mysql-picker__action-btn"
             >
@@ -258,7 +258,7 @@ export function MysqlDateInput({
       <button
         type="button"
         className="mysql-picker__trigger"
-        aria-label="Choose date"
+        aria-label={mode === "datetime" ? "Choose date and time" : "Choose date"}
         onClick={openOverlay}
       >
         <span

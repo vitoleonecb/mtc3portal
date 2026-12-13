@@ -53,6 +53,7 @@ Actions:
    - frontend workshop creation forms block missing/invalid dates;
    - backend workshop creation rejects missing/invalid dates;
    - migration `back_end/migrations/require_workshop_date_not_null.sql` fails if existing workshops are undated, then makes `workshops.workshop_date` `NOT NULL` and adds a real-date check constraint.
+   - Updated 2026-12-01: all workshop creation paths and showcase creation use the shared date-and-time picker (America/New_York, converted to UTC MySQL DATETIME); a time is required before committing the selection.
 11. Add public-safe processing/completed module previews. Implemented 2026-09-26:
    - homepage feed includes processing/completed modules as `publicPreviewModules`;
    - only approved response snippets are exposed;
@@ -66,6 +67,7 @@ Acceptance checks:
 - Moving among open modules keeps each answer with its prompt; when the current workshop changes over time, old answers do not appear in the new runner.
 - Entering an email submits the intended responses once.
 - Returning-guest saves clear only the prompt answers confirmed by the API; duplicate answers stay local for account follow-up.
+- Returning-guest saves require the signed continuation link. Email-only attempts leave local answers intact and offer a fresh link; they cannot append to the existing guest record or create an RSVP.
 - Existing registered email stays local until login instead of silently attaching.
 - Copy accurately describes the RSVP path.
 - Saving midway through preview still lets the guest continue responding.
@@ -76,6 +78,8 @@ Acceptance checks:
 - The preview landing rows show prompts left or a completed/check state with read-only answer review. Continue skips completed work. On the last available answer, an emailed guest continuation auto-saves and shows `Join Workshop` only when the API confirms the RSVP; failed saves remain retryable. Unsigned visitors still submit an email for their first database save.
 - Registration import of the final locally held prompt creates one RSVP; a partial import creates none. Repeated saves and an explicit `/rsvp/create` check do not create duplicates.
 - Guest RSVP detail/status access and self-confirmation remain blocked until account upgrade and email verification. Admin access and check-in of unconfirmed RSVPs remain allowed. Apply `back_end/migrations/unique_workshop_rsvp_per_user.sql` after resolving any duplicate rows, then verify duplicate submissions cannot create another RSVP.
+- From the locked RSVP page, an unverified signed-in user can request a fresh account-confirmation email directly. The no-token `/confirm-email` page offers resend without calling the link invalid; a successful resend hides stale-token errors. Verification should unlock the same RSVP after a refresh.
+- The expired guest-link `Send Fresh Link` action sends a guest continuation before upgrade, or a fresh account confirmation after upgrade when still unverified. Both cases return the same generic response; neither creates another RSVP.
 
 ## Step 2 — Add scoped archive views and public API shapes
 

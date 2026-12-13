@@ -1,24 +1,16 @@
 import React, { useState } from "react";
 import axios from "axios";
 
+import { MysqlDateInput } from "../DateInput.jsx";
+import { DateTime } from "luxon";
+
 import { Heading2 } from "../Headings.jsx";
 import { NextButton, YesNoButton } from "../Buttons.jsx";
 
 function isRealDateValue(value) {
     if (typeof value !== "string") return false;
-    const trimmed = value.trim();
-    const match = trimmed.match(/^(\d{4})-(\d{2})-(\d{2})$/);
-    if (!match) return false;
-
-    const [, yearText, monthText, dayText] = match;
-    const year = Number(yearText);
-    const month = Number(monthText);
-    const day = Number(dayText);
-
-    if (year < 1000 || month < 1 || month > 12 || day < 1) return false;
-
-    const daysInMonth = new Date(Date.UTC(year, month, 0)).getUTCDate();
-    return day <= daysInMonth;
+    const date = DateTime.fromFormat(value.trim(), "yyyy-MM-dd HH:mm:ss", { zone: "UTC" });
+    return date.isValid && date.year >= 1000;
 }
 
 export function WorkshopCreateForm() {
@@ -54,7 +46,7 @@ export function WorkshopCreateForm() {
 
     const handleSubmit = async (workshopPublic = workshopForm.workshopPublic) => {
         if (!isRealDateValue(workshopForm.workshopDate)) {
-            setFormError("Choose a real workshop date before creating the workshop.");
+            setFormError("Choose a real workshop date and time before creating the workshop.");
             setStepIndex(2);
             return;
         }
@@ -88,7 +80,7 @@ export function WorkshopCreateForm() {
     const handleNext = () => {
         if (!isCurrentStepValid()) {
             setFormError(steps[stepIndex].key === "workshopDate"
-                ? "Choose a real workshop date before continuing."
+                ? "Choose a real workshop date and time before continuing."
                 : "Complete this step before continuing."
             );
             return;
@@ -132,12 +124,25 @@ export function WorkshopCreateForm() {
                     <YesNoButton onClickYes={handleYesClick} onClickNo={() => handleSubmit(0)}/>
                 ) : (
                     <>
-                        <input 
-                        onChange={handleChange} 
-                        value={workshopForm[steps[stepIndex].key]} 
-                        type={steps[stepIndex].key === "workshopDate" ? "date" : "text"} 
-                        onKeyDown={(event) => event.key === "Enter" && handleNext()}
-                        className={`textInput ${formError && steps[stepIndex].key === "workshopDate" ? "textInputError" : ""}`} />
+                        {steps[stepIndex].key === "workshopDate" ? (
+                            <MysqlDateInput
+                                mode="datetime"
+                                placeholder="Pick a date & time…"
+                                value={workshopForm.workshopDate}
+                                onChange={(value) => {
+                                    setFormError("");
+                                    setWorkshopForm(prev => ({ ...prev, workshopDate: value }));
+                                }}
+                                className={formError ? "mysql-picker--error" : ""}
+                            />
+                        ) : (
+                            <input
+                                onChange={handleChange}
+                                value={workshopForm[steps[stepIndex].key]}
+                                type="text"
+                                onKeyDown={(event) => event.key === "Enter" && handleNext()}
+                                className="textInput" />
+                        )}
             
                         <NextButton onClick={handleNext} />
                     </>

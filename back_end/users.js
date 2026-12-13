@@ -1,11 +1,21 @@
 import express from 'express';
 import jwt from 'jsonwebtoken';
 import bcrypt from 'bcrypt';
+import rateLimit from 'express-rate-limit';
 import {authenticateTokenAdmin, authenticateToken, connection} from './app.js';
 import notificationQueue from './queues/notificationQueue.js';
+import { enqueueEmailConfirmation, resendEmailConfirmationForUser } from './services/emailConfirmation.js';
 import { verifyGuestWorkshopToken } from './services/guestWorkshopLinks.js';
 
 const SALT_ROUNDS = 10;
+
+const confirmationResendLimiter = rateLimit({
+    windowMs: 15 * 60 * 1000,
+    max: 5,
+    standardHeaders: true,
+    legacyHeaders: false,
+    message: { error: 'Too many confirmation requests. Please try again later.' },
+});
 
 export const usersRouter = express.Router();
 
@@ -267,12 +277,7 @@ usersRouter.post('/registration', async (req, res, next) => {
 
             // Enqueue email confirmation
             try {
-                const confirmToken = jwt.sign(
-                    { user_id: guestUserId, type: 'email_confirm' },
-                    process.env.ACCESS_TOKEN_SECRET,
-                    { expiresIn: '24h' }
-                );
-                await notificationQueue.add('confirmEmail', { userId: guestUserId, email, confirmToken });
+                await enqueueEmailConfirmation({ notificationQueue, userId: guestUserId, email, secret: process.env.ACCESS_TOKEN_SECRET });
                 console.log(`[queue] enqueued: queue=notification, jobName=confirmEmail, userId=${guestUserId}`);
             } catch (notifErr) {
                 console.error('Failed to enqueue confirmEmail:', notifErr.message);
@@ -308,12 +313,7 @@ usersRouter.post('/registration', async (req, res, next) => {
         // Enqueue email confirmation notification
         try {
             const newUserId = response.insertId;
-            const confirmToken = jwt.sign(
-                { user_id: newUserId, type: 'email_confirm' },
-                process.env.ACCESS_TOKEN_SECRET,
-                { expiresIn: '24h' }
-            );
-            await notificationQueue.add('confirmEmail', { userId: newUserId, email, confirmToken });
+            await enqueueEmailConfirmation({ notificationQueue, userId: newUserId, email, secret: process.env.ACCESS_TOKEN_SECRET });
             console.log(`[queue] enqueued: queue=notification, jobName=confirmEmail, userId=${newUserId}`);
         } catch (notifErr) {
             console.error('Failed to enqueue confirmEmail:', notifErr.message);
@@ -328,7 +328,7 @@ usersRouter.post('/registration', async (req, res, next) => {
 });
 
 // ── Resend email confirmation
-usersRouter.post('/resend-confirm-email', async (req, res) => {
+usersRouter.post('/resend-confirm-email', confirmationResendLimiter, async (req, res) => {
     try {
         const { email } = req.body;
         if (!email) return res.status(400).json({ error: 'Email is required' });
@@ -343,23 +343,36 @@ usersRouter.post('/resend-confirm-email', async (req, res) => {
             return res.status(200).json({ ok: true });
         }
 
-        const confirmToken = jwt.sign(
-            { user_id: user.user_id, type: 'email_confirm' },
-            process.env.ACCESS_TOKEN_SECRET,
-            { expiresIn: '24h' }
-        );
-
-        await notificationQueue.add('confirmEmail', {
-            userId: user.user_id,
-            email,
-            confirmToken,
-        });
+        await enqueueEmailConfirmation({ notificationQueue, userId: user.user_id, email, secret: process.env.ACCESS_TOKEN_SECRET });
         console.log(`[queue] enqueued: queue=notification, jobName=confirmEmail, userId=${user.user_id} (resend)`);
 
         return res.status(200).json({ ok: true });
     } catch (error) {
         console.error('resend-confirm-email error:', error);
         return res.status(500).json({ error: 'Internal Server Error' });
+    }
+});
+
+usersRouter.post('/resend-my-confirm-email', authenticateToken, confirmationResendLimiter, async (req, res) => {
+    try {
+        const result = await resendEmailConfirmationForUser({
+            connection,
+            notificationQueue,
+            userId: req.user.user_id,
+            secret: process.env.ACCESS_TOKEN_SECRET,
+        });
+        if (!result.allowed) {
+            return res.status(403).json({ error: 'Create an account before verifying your email.' });
+        }
+        if (result.alreadyVerified) {
+            return res.status(200).json({ ok: true, alreadyVerified: true });
+        }
+
+        console.log(`[queue] enqueued: queue=notification, jobName=confirmEmail, userId=${req.user.user_id} (authenticated resend)`);
+        return res.status(200).json({ ok: true, sent: true });
+    } catch (error) {
+        console.error('resend-my-confirm-email error:', error);
+        return res.status(500).json({ error: 'Could not send a confirmation link.' });
     }
 });
 

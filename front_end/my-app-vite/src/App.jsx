@@ -1,37 +1,39 @@
 import './App.css';
+import { lazy, Suspense } from 'react';
 import { RouterProvider, createBrowserRouter, createRoutesFromElements, Route } from "react-router-dom";
 
-import { WorkshopPromptsEditor } from './pages/WorkshopsPromptsEditor';
-import { WorkshopMaterialsEditor } from './pages/WorkshopMaterialsEditor.jsx';
-import { WorkshopMaterialsViewer } from './pages/WorkshopMaterialsViewer.jsx';
 import { HomePage } from './pages/HomePage.jsx';
-import { NavPage } from './pages/NavPage';
-import { DocumentationPage } from './pages/DocumentationPage';
-import { Analytics } from './pages/Analytics';
-import { Settings } from './pages/Settings';
-import { RegistrationPage } from './pages/RegistrationPage';
-import { LogInPage } from './pages/LogInPage';
-import { ResetPasswordPage } from './pages/ResetPasswordPage';
-import { ConfirmEmailPage } from './pages/ConfirmEmailPage';
-import { WorkshopPromptsPage } from './pages/WorkshopPromptsPage';
-import { WorkshopModules } from './pages/WorkshopModules';
-import { WorkshopCreateForm } from './pages/WorkshopCreateForm';
-import { CycleConfigPage } from './pages/CycleConfigPage';
-import { ShowcasesPage } from './pages/ShowcasesPage';
-import { ShowcaseDetailPage } from './pages/ShowcaseDetailPage';
-import { ShowcaseTicketViewPage } from './pages/ShowcaseTicketViewPage';
-import { MembershipPage } from './pages/MembershipPage';
-import { TicketPurchasePage } from './pages/TicketPurchasePage';
-
 import { Root } from './layout/Root';
-
 import { DropDown } from './Buttons';
 import { ProgressProvider } from './context/ProgressContext';
-import { RSVP } from './EdgePages';
 import { OverlayProvider } from './context/OverlayContext.jsx';
 import { StripeProvider } from './context/StripeContext.jsx';
-import { RsvpCheckinPage } from './pages/RsvpCheckinPage.jsx';
-import { RsvpScanner } from './pages/RsvpScanner.jsx';
+
+const lazyNamed = (load, name) => lazy(() => load().then((module) => ({ default: module[name] })));
+
+const WorkshopPromptsEditor = lazyNamed(() => import('./pages/WorkshopsPromptsEditor'), 'WorkshopPromptsEditor');
+const WorkshopMaterialsEditor = lazyNamed(() => import('./pages/WorkshopMaterialsEditor.jsx'), 'WorkshopMaterialsEditor');
+const WorkshopMaterialsViewer = lazyNamed(() => import('./pages/WorkshopMaterialsViewer.jsx'), 'WorkshopMaterialsViewer');
+const NavPage = lazyNamed(() => import('./pages/NavPage'), 'NavPage');
+const DocumentationPage = lazyNamed(() => import('./pages/DocumentationPage'), 'DocumentationPage');
+const Analytics = lazyNamed(() => import('./pages/Analytics'), 'Analytics');
+const Settings = lazyNamed(() => import('./pages/Settings'), 'Settings');
+const RegistrationPage = lazyNamed(() => import('./pages/RegistrationPage'), 'RegistrationPage');
+const LogInPage = lazyNamed(() => import('./pages/LogInPage'), 'LogInPage');
+const ResetPasswordPage = lazyNamed(() => import('./pages/ResetPasswordPage'), 'ResetPasswordPage');
+const ConfirmEmailPage = lazyNamed(() => import('./pages/ConfirmEmailPage'), 'ConfirmEmailPage');
+const WorkshopPromptsPage = lazyNamed(() => import('./pages/WorkshopPromptsPage'), 'WorkshopPromptsPage');
+const WorkshopModules = lazyNamed(() => import('./pages/WorkshopModules'), 'WorkshopModules');
+const WorkshopCreateForm = lazyNamed(() => import('./pages/WorkshopCreateForm'), 'WorkshopCreateForm');
+const CycleConfigPage = lazyNamed(() => import('./pages/CycleConfigPage'), 'CycleConfigPage');
+const ShowcasesPage = lazyNamed(() => import('./pages/ShowcasesPage'), 'ShowcasesPage');
+const ShowcaseDetailPage = lazyNamed(() => import('./pages/ShowcaseDetailPage'), 'ShowcaseDetailPage');
+const ShowcaseTicketViewPage = lazyNamed(() => import('./pages/ShowcaseTicketViewPage'), 'ShowcaseTicketViewPage');
+const MembershipPage = lazyNamed(() => import('./pages/MembershipPage'), 'MembershipPage');
+const TicketPurchasePage = lazyNamed(() => import('./pages/TicketPurchasePage'), 'TicketPurchasePage');
+const RSVP = lazyNamed(() => import('./EdgePages'), 'RSVP');
+const RsvpCheckinPage = lazyNamed(() => import('./pages/RsvpCheckinPage.jsx'), 'RsvpCheckinPage');
+const RsvpScanner = lazyNamed(() => import('./pages/RsvpScanner.jsx'), 'RsvpScanner');
 
 function App() {
   const router = createBrowserRouter(
@@ -69,7 +71,9 @@ function App() {
     <ProgressProvider>
       <OverlayProvider>
         <StripeProvider>
-          <RouterProvider router={router} />
+          <Suspense fallback={<div className="appLoading" role="status">Loading…</div>}>
+            <RouterProvider router={router} />
+          </Suspense>
         </StripeProvider>
       </OverlayProvider>
     </ProgressProvider>

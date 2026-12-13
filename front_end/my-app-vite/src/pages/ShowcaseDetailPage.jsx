@@ -527,7 +527,7 @@ export function ShowcaseDetailPage() {
                     {currentStep === 2 && (
                         <>
                             <Heading2 text="When?" />
-                            <MysqlDateInput
+                            <MysqlDateInput mode="datetime" placeholder="Pick a date & time…"
                                 value={workshopCreateForm.workshopTime}
                                 onChange={handleDateChange}
                                 className={workshopDateError ? "mysql-picker--error" : ""}

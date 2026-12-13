@@ -426,7 +426,7 @@ export function WorkshopsPage() {
                   <>
                     <Heading2 text="When?" />
                     {/* Expect MysqlDateInput to call onChange(value) */}
-                    <MysqlDateInput
+                    <MysqlDateInput mode="datetime" placeholder="Pick a date & time…"
                       value={workshopCreateForm.workshopTime}
                       onChange={handleDateChange}
                       className={workshopDateError ? "mysql-picker--error" : ""}

@@ -8,6 +8,8 @@ import notificationQueue from './queues/notificationQueue.js';
 import { ensureWorkshopRsvpForCompletedPrompts } from './services/rsvpService.js';
 import { getPromptContext } from './services/workshopAccessPolicy.js';
 import { verifyGuestWorkshopToken } from './services/guestWorkshopLinks.js';
+import { enqueueEmailConfirmation } from './services/emailConfirmation.js';
+import { guestWorkshopSaveAccess } from './services/guestWorkshopSaveAccess.js';
 import {
   getMCAnalytics,
   getCLAnalytics,
@@ -154,26 +156,33 @@ homepageRouter.post('/guest-link', guestLinkLimiter, async (req, res) => {
   }
 
   try {
-    const [[guest]] = await connection.query(
-      `SELECT u.user_id
-       FROM users u
-       JOIN workshop_responses wr ON wr.user_id = u.user_id
-       JOIN workshop_prompts wp ON wp.workshop_prompt_id = wr.workshop_prompt_id
-       JOIN workshop_modules wm ON wm.workshop_module_id = wp.workshop_module_id
-       WHERE u.email = ? AND u.user_type = 'guest' AND wm.workshop_id = ?
-       LIMIT 1`,
-      [email, workshopId]
+    const [[account]] = await connection.query(
+      'SELECT user_id, user_type, email_verified FROM users WHERE email = ? LIMIT 1',
+      [email]
     );
-    if (guest) {
-      const [[rsvp]] = await connection.query(
-        'SELECT 1 FROM workshop_rsvps WHERE user_id = ? AND workshop_id = ? LIMIT 1',
-        [guest.user_id, workshopId]
+    if (account?.user_type === 'guest') {
+      const [[savedResponse]] = await connection.query(
+        `SELECT 1 FROM workshop_responses wr
+         JOIN workshop_prompts wp ON wp.workshop_prompt_id = wr.workshop_prompt_id
+         JOIN workshop_modules wm ON wm.workshop_module_id = wp.workshop_module_id
+         WHERE wr.user_id = ? AND wm.workshop_id = ? LIMIT 1`,
+        [account.user_id, workshopId]
       );
-      await notificationQueue.add('guestRegistrationInvite', {
-        userId: guest.user_id, email, workshopId, rsvpEarned: Boolean(rsvp),
+      if (savedResponse) {
+        const [[rsvp]] = await connection.query(
+          'SELECT 1 FROM workshop_rsvps WHERE user_id = ? AND workshop_id = ? LIMIT 1',
+          [account.user_id, workshopId]
+        );
+        await notificationQueue.add('guestRegistrationInvite', {
+          userId: account.user_id, email, workshopId, rsvpEarned: Boolean(rsvp),
+        });
+      }
+    } else if (account && !account.email_verified) {
+      await enqueueEmailConfirmation({
+        notificationQueue, userId: account.user_id, email, secret: process.env.ACCESS_TOKEN_SECRET,
       });
     }
-    return res.json({ message: 'If this email has saved workshop work, a fresh link is on its way.' });
+    return res.json({ message: 'If this email has saved workshop work or an unverified account, a fresh link is on its way.' });
   } catch (error) {
     console.error('Guest link request error:', error.message);
     return res.status(500).json({ error: 'Could not request a new link.' });
@@ -559,8 +568,8 @@ homepageRouter.get('/feed', async (req, res) => {
  * POST /api/homepage/responses
  *
  * Public (no auth, IP rate-limited). Batch-saves anonymous responses.
- * Creates a guest account if the email is new, or appends to an existing
- * guest account. Rejects if the email belongs to a full (non-guest) user.
+ * Creates a guest account if the email is new. Appending to an existing guest
+ * requires their emailed workshop continuation token.
  *
  * Body: { email, workshopId, responses: [{ promptId, templateId, content }] }
  */
@@ -640,25 +649,29 @@ homepageRouter.post('/responses', responseLimiter, async (req, res) => {
     let userId;
     let statusLabel;
 
-    if (existingRows.length) {
-      const existing = existingRows[0];
-
-      if (existing.user_type !== 'guest') {
+    const saveAccess = guestWorkshopSaveAccess(existingRows[0], guest);
+    if (saveAccess === 'existing_user') {
         return res.status(200).json({
           status: 'existing_user',
           message: 'An account with this email already exists. Please log in to save your responses.',
         });
-      }
-      if (guest && Number(existing.user_id) !== guest.userId) {
-        return res.status(403).json({ error: 'This continuation link does not match the guest.' });
-      }
+    }
+    if (saveAccess === 'guest_link_required') {
+      return res.status(200).json({
+        status: 'guest_link_required',
+        message: 'Use the link sent to this email to save more responses.',
+      });
+    }
+    if (saveAccess === 'invalid_link') {
+      return res.status(403).json({ error: 'This continuation link does not match the guest.' });
+    }
 
+    if (saveAccess === 'returning_guest') {
       // Returning guest: reuse their user_id
-      userId = existing.user_id;
+      userId = existingRows[0].user_id;
       statusLabel = 'appended';
     } else {
       // 2. Create a new guest user
-      if (guest) return res.status(403).json({ error: 'This guest link is no longer available.' });
       const emailPrefix = recipientEmail.split('@')[0] || 'Guest';
       const guestUsername = `guest_${randomUUID().slice(0, 8)}`;
       const tempPassword = await bcrypt.hash(randomUUID(), SALT_ROUNDS);

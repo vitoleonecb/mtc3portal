@@ -118,7 +118,7 @@ export function RegistrationPage() {
             await axios.post(`${import.meta.env.VITE_API_URL}/homepage/guest-link`, {
                 email: linkRequestEmail.trim(), workshopId: previewWorkshopId,
             });
-            setLinkRequestStatus('If this email has saved workshop work, a fresh link is on its way.');
+            setLinkRequestStatus('If this email has saved work or an unverified account, check your inbox for a fresh link.');
         } catch {
             setLinkRequestStatus('Could not request a new link. Please try again later.');
         }

@@ -281,7 +281,7 @@ export function ShowcasesPage() {
                     {showcaseStep === 2 && (
                         <>
                             <Heading2 text="When?" />
-                            <MysqlDateInput value={showcaseForm.showcaseDate} onChange={handleShowcaseDateChange} />
+                            <MysqlDateInput mode="datetime" placeholder="Pick a date & time…" value={showcaseForm.showcaseDate} onChange={handleShowcaseDateChange} />
                         </>
                     )}
                     {showcaseStep === 3 && (

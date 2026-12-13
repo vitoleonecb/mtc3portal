@@ -9,7 +9,7 @@ export function ConfirmEmailPage() {
     const token = searchParams.get("token");
     const navigate = useNavigate();
 
-    const [status, setStatus] = useState("loading"); // loading | success | error
+    const [status, setStatus] = useState(token ? "loading" : "resend"); // loading | success | error | resend
     const [error, setError] = useState("");
 
     // Resend state
@@ -17,11 +17,7 @@ export function ConfirmEmailPage() {
     const [resendStatus, setResendStatus] = useState(""); // "" | sending | sent | resendError
 
     useEffect(() => {
-        if (!token) {
-            setStatus("error");
-            setError("Invalid or missing confirmation link.");
-            return;
-        }
+        if (!token) return;
 
         axios
             .get(`${import.meta.env.VITE_API_URL}/users/confirm-email`, {
@@ -48,6 +44,7 @@ export function ConfirmEmailPage() {
                 { headers: { "Content-Type": "application/json" } }
             );
             setResendStatus("sent");
+            setError("");
         } catch {
             setResendStatus("resendError");
         }
@@ -80,11 +77,11 @@ export function ConfirmEmailPage() {
                 </>
             )}
 
-            {status === "error" && (
+            {(status === "error" || status === "resend") && (
                 <>
-                    <p className="loginError" style={{ textAlign: "center" }}>
-                        {error}
-                    </p>
+                    {status === "error" && resendStatus !== "sent" && (
+                        <p className="loginError" style={{ textAlign: "center" }}>{error}</p>
+                    )}
 
                     {resendStatus === "sent" ? (
                         <p style={{ textAlign: "center" }}>

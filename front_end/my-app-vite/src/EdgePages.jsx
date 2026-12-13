@@ -22,10 +22,9 @@ import { OpenResponse,
     DropDown } from './Buttons.jsx';
 import { Heading1, Heading2, PromptInstruction, Completedheading, PendingHeading , OpenHeading , ProcessingHeading } from './Headings.jsx';
 import { WhenWhereRow, AttendeeAvatarStrip } from './Buttons.jsx';
-import React, { useRef, useState, useEffect, useContext, createContext } from 'react';
+import React, { useState, useEffect } from 'react';
 import axios from 'axios';
-import { jwtDecode } from 'jwt-decode';
-import { Link, useParams, useNavigate, Outlet, useLocation, useMatch } from 'react-router-dom';
+import { useParams, Outlet } from 'react-router-dom';
 import { format } from 'date-fns';
 import QRCode from 'react-qr-code';
 
@@ -87,6 +86,7 @@ export function RSVP() {
     const [checkinToken, setCheckinToken] = useState(null);
     const [rsvpAccessError, setRsvpAccessError] = useState(null);
     const [needsEmailVerification, setNeedsEmailVerification] = useState(false);
+    const [confirmationResendStatus, setConfirmationResendStatus] = useState('idle');
     const accessToken = localStorage.getItem('accessToken');
 
     const { workshopId, userId } = useParams();
@@ -108,6 +108,21 @@ export function RSVP() {
             setRsvpConfirmed(nextStatus);
         } catch (error) {
             console.log(`Error: ${error}`);
+        }
+    };
+
+    const handleResendConfirmation = async () => {
+        setConfirmationResendStatus('sending');
+        try {
+            const { data } = await axios.post(
+                `${import.meta.env.VITE_API_URL}/users/resend-my-confirm-email`,
+                {},
+                { headers: { Authorization: `Bearer ${accessToken}` } }
+            );
+            setConfirmationResendStatus(data.alreadyVerified ? 'verified' : 'sent');
+        } catch (error) {
+            console.error('Could not resend confirmation email:', error);
+            setConfirmationResendStatus('error');
         }
     };
 
@@ -161,7 +176,7 @@ export function RSVP() {
             }
         };
         fetchRSVP();
-    }, [workshopId, userId]);
+    }, [workshopId, userId, accessToken]);
 
     // Fetch confirmed attendees for horizontal avatar strip
     useEffect(() => {
@@ -177,7 +192,7 @@ export function RSVP() {
             }
         };
         fetchAttendees();
-    }, [workshopId, rsvpConfirmed]);
+    }, [workshopId, rsvpConfirmed, accessToken]);
 
     if (rsvpAccessError) {
       return (
@@ -185,9 +200,20 @@ export function RSVP() {
           <Heading1 text="RSVP Locked" />
           <Heading2 text={rsvpAccessError} />
           {needsEmailVerification && (
-            <Link to="/confirm-email" className="linkNoUnderLine cardLink">
-              <NextButton text="Resend Confirmation Email" />
-            </Link>
+            <>
+              {confirmationResendStatus === 'sent' ? (
+                <p>Check your inbox for a new confirmation link, then return here and refresh this page.</p>
+              ) : confirmationResendStatus === 'verified' ? (
+                <NextButton text="Refresh RSVP" onClick={() => window.location.reload()} />
+              ) : (
+                <NextButton
+                  text={confirmationResendStatus === 'sending' ? 'Sending...' : 'Resend Confirmation Email'}
+                  onClick={handleResendConfirmation}
+                  disabled={confirmationResendStatus === 'sending'}
+                />
+              )}
+              {confirmationResendStatus === 'error' && <p>Could not send a new link. Please try again.</p>}
+            </>
           )}
         </div>
       );
