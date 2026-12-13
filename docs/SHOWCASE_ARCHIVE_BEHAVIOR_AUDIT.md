@@ -7,8 +7,8 @@ Scope: Step 2 of [MVP Phase 1 Starter Plan](MVP_PHASE_1_STARTER_PLAN.md).
 ## Summary and resume point
 
 - Static review: showcase/archive routes, public projections, exact-workshop previews, date gates and Stripe verification are largely implemented.
-- Manual execution: **10/66 passed; 0 failed; 0 blocked; 56 not tested.**
-- Next: **SC-011 and SC-012 — Registered participant and administrator showcase list.**
+- Manual execution: **24/66 passed; 0 failed; 0 blocked; 42 not tested.**
+- Next: **SC-025 and SC-026 — Authenticated archived workshop navigation.**
 - SC-001 passed on 2026-12-13, based on the user's manual confirmation of all expected results. No independent runtime execution or captured screenshots/API traces.
 - Do not mark a case passed merely because static code implements it. Update actual results, status, and date after each confirmed run; record failures and link defects. Retain regression/retest history.
 
@@ -63,22 +63,22 @@ Status values: PASS, FAIL, BLOCKED, NOT TESTED. Expected results are the test or
 | SC-008 | Archive deep link | Open /showcases?view=archive | Archive opens immediately | User confirmed expected results | PASS | 2026-12-13 |
 | SC-009 | Empty archive | Use dataset with no past showcases | No archived showcases message | User confirmed expected results | PASS | 2026-12-13 |
 | SC-010 | Showcase card logistics | Inspect public cards | Name, description, date, time and location visible | User confirmed expected results | PASS | 2026-12-13 |
-| SC-011 | Participant list | Repeat navigation as registered participant | Same filtering and navigation | — | NOT TESTED | — |
-| SC-012 | Admin list | Repeat navigation as admin | Creation controls appear appropriately | — | NOT TESTED | — |
-| SC-013 | Upcoming showcase detail | Open upcoming showcase | Upcoming linked workshops displayed | — | NOT TESTED | — |
-| SC-014 | Workshop archive filtering | Select Archive on upcoming showcase detail | Only past linked workshops appear | — | NOT TESTED | — |
-| SC-015 | Workshop archive refresh | Refresh detail archive view | Selected view persists | — | NOT TESTED | — |
-| SC-016 | Past showcase detail | Open past showcase | Archive opens automatically | — | NOT TESTED | — |
-| SC-017 | Past showcase toggle | Inspect past showcase detail | No redundant Upcoming/Archive toggle | — | NOT TESTED | — |
-| SC-018 | Workshop location privacy | Inspect public workshop card | Locked without actual address | — | NOT TESTED | — |
-| SC-019 | Location tooltip | Activate location lock tooltip | Registration guidance | — | NOT TESTED | — |
-| SC-020 | Open module card | Inspect upcoming workshop with open prompts | Respond and Sign Up available | — | NOT TESTED | — |
-| SC-021 | Processing card | Inspect upcoming processing-only workshop | Preview and Sign Up available | — | NOT TESTED | — |
-| SC-022 | Pending card | Inspect upcoming pending-only workshop | Only Sign Up available | — | NOT TESTED | — |
-| SC-023 | Past preview card | Inspect past workshop with preview | Only Preview available | — | NOT TESTED | — |
-| SC-024 | Past pending card | Inspect past pending-only workshop | No public action | — | NOT TESTED | — |
-| SC-025 | Participant archived workshop | Open past workshop as registered user | Authenticated module view opens | — | NOT TESTED | — |
-| SC-026 | Admin archived workshop | Open past workshop as admin | Authenticated module view opens | — | NOT TESTED | — |
+| SC-011 | Participant list | Repeat navigation as registered participant | Same filtering and navigation | User confirmed expected results | PASS | 2026-12-13 |
+| SC-012 | Admin list | Repeat navigation as admin | Creation controls appear appropriately | User confirmed expected results | PASS | 2026-12-13 |
+| SC-013 | Upcoming showcase detail | Open upcoming showcase | Upcoming linked workshops displayed | User confirmed expected results | PASS | 2026-12-13 |
+| SC-014 | Workshop archive filtering | Select Archive on upcoming showcase detail | Only past linked workshops appear | User confirmed expected results | PASS | 2026-12-13 |
+| SC-015 | Workshop archive refresh | Refresh detail archive view | Selected view persists | User confirmed expected results | PASS | 2026-12-13 |
+| SC-016 | Past showcase detail | Open past showcase | Archive opens automatically | User confirmed expected results | PASS | 2026-12-13 |
+| SC-017 | Past showcase toggle | Inspect past showcase detail | No redundant Upcoming/Archive toggle | User confirmed expected results | PASS | 2026-12-13 |
+| SC-018 | Workshop location privacy | Inspect public workshop card | Locked without actual address | User confirmed expected results | PASS | 2026-12-13 |
+| SC-019 | Location tooltip | Activate location lock tooltip | Registration guidance | User confirmed expected results | PASS | 2026-12-13 |
+| SC-020 | Open module card | Inspect upcoming workshop with open prompts | Respond and Sign Up available | User confirmed expected results | PASS | 2026-12-13 |
+| SC-021 | Processing card | Inspect upcoming processing-only workshop | Preview and Sign Up available | User confirmed expected results | PASS | 2026-12-13 |
+| SC-022 | Pending card | Inspect upcoming pending-only workshop | Only Sign Up available | User confirmed expected results | PASS | 2026-12-13 |
+| SC-023 | Past preview card | Inspect past workshop with preview | Only Preview available | User confirmed expected results | PASS | 2026-12-13 |
+| SC-024 | Past pending card | Inspect past pending-only workshop | No public action | User confirmed expected results | PASS | 2026-12-13 |
+| SC-025 | Participant archived workshop | As a registered non-admin user, open a past workshop card from a showcase detail archive (including a pending-only workshop if available), not the homepage preview | Authenticated module view opens | — | NOT TESTED | — |
+| SC-026 | Admin archived workshop | As an admin, open a past workshop card from a showcase detail archive, not the homepage preview | Authenticated module view opens | — | NOT TESTED | — |
 | SC-027 | Section headings | Inspect all views as guest and authenticated user | No redundant active archive heading | — | NOT TESTED | — |
 | SC-028 | Private workshop visibility | Inspect private workshop as guest and request preview | Record behavior; expected policy requires product decision | — | NOT TESTED | — |
 | SC-029 | Exact workshop navigation | Click Respond from showcase | Correct workshop opens on homepage | — | NOT TESTED | — |
@@ -133,6 +133,7 @@ Status values: PASS, FAIL, BLOCKED, NOT TESTED. Expected results are the test or
 - 2026-12-13: SC-001 PASS (user confirmed all expected results). SC-002/003 presented for next execution.
 - 2026-12-13: SC-002 and SC-003 PASS (user confirmed Current filtering and chronological ordering). Empty-state behavior was not separately reported. SC-004/005 next.
 - 2026-12-13: SC-004–010 PASS (user explicitly confirmed all seven tests). SC-011/012 next.
+- 2026-12-13: SC-011–024 PASS (user explicitly confirmed all fourteen tests). Clarified SC-025/026 use authenticated showcase detail archive cards, not the guest homepage viewer. SC-025/026 remain untested.
 
 ## Completion / sign-off
 
