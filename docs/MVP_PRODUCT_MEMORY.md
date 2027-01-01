@@ -8,7 +8,7 @@ The MVP should support a complete public-to-member journey:
 
 - Public visitors can discover the project, browse upcoming showcases, and preview workshop interactions.
 - Visitors can create accounts and become participants.
-- Participants can respond to workshop prompts, see community responses only after they have responded, and earn workshop RSVPs by completing all required modules.
+- Participants can respond to workshop prompts, see community responses after responding or in a past workshop's completed modules, and earn workshop RSVPs by completing all required modules.
 - Admins can author workshops/prompts/materials, review responses, approve/decline visibility, write admin analysis, and manually trigger AI analysis where appropriate.
 - Members can claim included showcase tickets.
 - Paid non-members can purchase showcase tickets through Stripe.
@@ -19,7 +19,7 @@ The MVP should support a complete public-to-member journey:
 ### Public homepage and no-account prompt preview
 
 - Public visitors should be able to test the interaction model through current modules from the current workshop on the homepage.
-- The default homepage selects the nearest upcoming workshop for public participation. A workshop selected from a showcase card opens only that workshop: its open modules accept preview responses while its event time is still upcoming; processing/completed modules remain read-only. Once the workshop time has passed, its entire public preview is read-only even if a module still says `open`. Visitors navigate between modules within a workshop, not between workshops inside the runner.
+- The default homepage selects the nearest upcoming workshop as the current workshop for public participation. Only the current workshop's modules are available in the interactive public preview: its `open` modules accept responses before the event time, and its processing/completed modules are read-only. Later future workshops remain `pending` until their cycle opens them and do not offer a public module preview or response path. Past workshops must not have `open` modules; their public archive previews are read-only. Visitors navigate between modules within the current workshop, not between workshops inside the runner.
 - The current workshop should be selected by nearest upcoming workshop date, not simply latest workshop ID with open modules.
 - Workshops must always have a real `workshop_date`; creation without a date is invalid, and migrations must not backfill placeholder dates.
 - The preview should hold responses locally until the visitor offers an email.
@@ -28,19 +28,24 @@ The MVP should support a complete public-to-member journey:
 - The local-response holding behavior needs to be audited and tested.
 - Current end-of-preview copy is misleading if it claims that entering an email immediately earns an RSVP. An RSVP requires completing all required modules for the workshop, not just the homepage preview module.
 - Preferred copy direction: keep each runner state concise. Email capture should say that it saves responses and continues the visitor toward an RSVP; detailed eligibility rules do not need to be repeated in every save/result state.
+- When every required workshop module is open and all its prompts have been answered locally, the guest preview should offer a single Get RSVP path to email capture. It should explain that email saves the answers and claims the RSVP, without claiming the RSVP is earned until the server confirms it. Hide Resume Saved Work and the pre-save Create Full Account shortcut in this state. If other required modules are unavailable, use cautious save/continue wording.
 - Public/guest users may save responses midway through preview participation. After saving, the UI should offer both account creation and a path back to continue remaining modules/prompts.
+- Guest invitation workers recheck account type and workshop RSVP state before sending. Suppress stale partial invitations after completion and all guest invitations after account creation; completion has its own earned invitation. Explicitly requested fresh links remain available while the guest is eligible.
+- Guests may opt into one email reminder when saving unfinished work. The checkbox is unchecked by default and says “Want a reminder to finish? Email me in 24 hours.” Schedule it 24 hours after the first opted-in save for that workshop; repeat saves do not restart the clock. No SMS variant. Before sending, recheck consent, guest account status, current workshop/cutoff, no earned RSVP, and at least one unanswered open prompt. Skip after completion, account creation, cancellation, or closed/unavailable submissions. A guest can cancel through their emailed continuation link.
 - A partial guest email save stores the responses but creates no workshop RSVP. The guest receives an email explaining that the remaining required modules must be completed to earn an RSVP; workshop location remains account-gated.
-- The partial-save email's Continue link reopens the exact workshop being answered, including an upcoming workshop without a linked showcase even if the homepage default changes. Any upcoming workshop with an open module may accept public preview responses by exact link; the runner shows only that workshop. Past unlinked workshops do not gain a public archive preview.
+- The partial-save email's Continue link reopens the exact workshop being answered while it remains the current workshop, including when it has no linked showcase. A future workshop does not become eligible for public responses merely because an exact link names it. If the workshop is no longer current, the link must not accept new responses; past unlinked workshops do not gain a public archive preview.
 - Guest email links carry a time-limited, signed workshop-specific continuation token. Following one restores that guest's saved answers and email, resumes at the next unanswered prompt, and allows later saves without asking for email again. The token is not a full login. Guest-record account upgrades require this emailed proof of ownership; email or guest ID alone is insufficient.
 - The preview landing view shows prompts left per module; a finished module becomes a black completed row with a read-only answer-review action. Continue skips completed modules and starts at the first unanswered prompt. For a guest using an emailed continuation link, the final available answer saves automatically. Only a server-confirmed RSVP shows the congratulations state and its single `Join Workshop` account-creation action; an unsigned visitor still provides email before database save.
-- Public account registration and guest upgrades always create a regular user account; browser-provided role values cannot grant admin access. Guest upgrades reset email verification and send a new confirmation link.
+- Public account registration and guest upgrades always create a regular user account; browser-provided role values cannot grant admin access. A guest upgrade using fresh email-delivered ownership proof verifies the unchanged email in the same atomic account transition and does not send a second confirmation email. Ordinary registration still requires separate email verification. Legacy continuation tokens without the email-proof marker can continue saved work but must request a fresh emailed link to create an account.
 - When a guest has saved responses to every required prompt in the current workshop, create one unconfirmed RSVP on the guest record. Send a distinct email explaining that it has been earned but account creation is required to access and confirm it. Admin check-in may still scan an unconfirmed RSVP.
 - Upgrading that guest record to a full account must preserve the responses and reserved RSVP. The user must also verify their email before accessing the RSVP details or confirming it; an already-issued login token does not bypass verification. Admin access and scanning unconfirmed RSVPs remain allowed.
+- The email-delivered guest registration proof satisfies that email-verification requirement during account creation. It is never delivered through SMS. Existing seven-day expiration is retained. Requesting a fresh guest link does not invalidate earlier links: each remains valid until its own expiry or account creation. Successfully upgrading the guest consumes all of its guest continuation and registration authority. The account-created action leads to the earned RSVP, or to remaining workshop modules when incomplete. RSVP attendance confirmation remains a separate user action.
 - On an email-verification-locked RSVP, `Resend Confirmation Email` sends a fresh account-verification link to the signed-in user's email without navigating to an invalid confirmation URL or asking for the email again. Guest workshop continuation links and account-verification links serve different purposes.
 - An expired guest-registration link's `Send Fresh Link` recovery sends the appropriate email for the current record: a guest continuation link before account upgrade, or an account-confirmation link after upgrade while email remains unverified. Its response must not reveal which state the email is in.
 - Registration links from the verified preview and guest email carry the workshop ID and guest token, so the email step is skipped for an authenticated continuation. Importing locally held preview answers during registration checks workshop-wide RSVP eligibility after each saved answer, so finishing the last required prompt during import creates one RSVP without requiring a separate prompt-page visit.
 - Public homepage snippets and public showcase browsing can be read-only without an account. Any CRUD or personalized access requires email/account context.
 - Public guest users may see workshop date/time, but not workshop location. On public workshop cards show only the map-pin and lock icons, with a tooltip linking to login or signup; do not print the workshop address or a location label there. Reveal workshop location only after login. Showcase locations remain public.
+- `workshop_public` describes where a workshop happens: `1` means outdoors in public, and `0` means in studio. It is not an access or visibility flag. Both kinds follow the same public discovery, current-workshop preview, and response rules; workshop addresses stay account-gated for both.
 - Public guest users should have more flexible current-workshop preview access:
   - pending modules remain hidden;
   - open modules can be previewed/responded to through the public preview path;
@@ -53,13 +58,14 @@ The MVP should support a complete public-to-member journey:
 - Archive is a scoped view inside the public showcase tree, not a separate top-level page or navigation item.
 - `/showcases` should default to current/upcoming showcases and offer an explicit `Archive` view for past showcase cards.
 - A showcase detail page should use the same current/archive pattern for its linked workshop cards, preserving the user's drill-down context.
+- In showcase detail's Upcoming view, label only the nearest future workshop as Current Workshop. Put later future workshop cards under a separate Upcoming heading so the singular current heading does not imply they are current too.
 - Past showcase detail pages are archive-only and should not repeat an Upcoming/Archive control.
 - Public visitors may see safe workshop card metadata in both views: name, description, date/time, and whether a homepage preview is available. Workshop location and its display label stay behind login; public cards use the map-pin/lock tooltip already used by the homepage preview. Showcase locations remain public.
-- For current/upcoming workshops, logged-out and guest users should see two concise actions: `Respond` when the workshop has open modules and its event time is upcoming (otherwise `Preview` when read-only), plus `Sign Up` for account creation. Both preview actions open that exact workshop; the default homepage offers participation in the nearest upcoming workshop.
-- Past workshop cards with non-pending modules should also offer `Preview`, including approved response snippets and locked Admin Analysis and AI Analysis headings. Private module detail, participant data, personal analytics, materials, unapproved responses, and analysis content remain account-gated.
+- For the current workshop, logged-out and guest users should see `Respond` when it has open modules before its event time, or `Preview` when its public modules are read-only, plus `Sign Up` for account creation. Both preview actions open that exact workshop. Later future workshops with pending modules offer `Sign Up` only; they have no public module preview until they become the current workshop and their cycle opens a module.
+- Past workshop cards with non-pending modules should also offer `Preview`. Completed modules in past workshops show all approved responses and public-safe prompt analytics, without response author identity or response IDs. Admin Analysis and AI Analysis headings remain locked in the public preview. Private module detail, participant data, materials, unapproved responses, and analysis content remain account-gated.
 - Past workshop cards do not offer `Sign Up` or `Respond`. If a public preview exists, its action says `Preview`; otherwise it has no public action.
 - Showcase and linked-workshop archive views should not repeat the active tab label in a separate heading. Apply this equally to public and logged-in views.
-- Public response snippets omit participant names and response identifiers. The public feed never includes stored admin or AI analysis content, even after the workshop date has passed. Current completed and archived previews show an analysis lock and registration/login tooltip; current processing previews omit analysis sections.
+- Public response snippets and archived approved responses omit participant names and response identifiers. The public feed never includes stored admin or AI analysis content, even after the workshop date has passed. Current completed and archived previews show an analysis lock and registration/login tooltip; current processing previews omit analysis sections.
 - Public APIs must return a purpose-built safe projection. Do not send private content to the browser and conceal it with blur or CSS.
 - Past showcase sales and membership claims close at the showcase time. A successful payment begun before closing may still be fulfilled afterward, but ticket-confirmation routes must verify the paid Stripe PaymentIntent, its amount, and its showcase and user ownership before writing a ticket.
 - A cancelled ticket row currently blocks repurchase because the one-ticket-per-user/showcase constraint still owns that slot. Define refund/reissue behavior before allowing a second purchase attempt.
@@ -99,12 +105,13 @@ The MVP should support a complete public-to-member journey:
 ### Module lifecycle and role access
 
 - Module lifecycle remains `pending → open → processing → completed`.
-- `pending`: admins author prompts/materials.
+- `pending`: admins author prompts; workshop materials wait until every module reaches processing.
 - `open`: eligible users can submit responses.
 - `processing`: all prompt submission is locked immediately. Admins can approve/decline responses, write admin analysis, and manually request AI analysis. Admins should not submit their own prompt responses during processing.
 - `completed`: users with appropriate access can view final analysis/community output and materials.
-- Materials should only become visible to a user when the relevant module is `completed`.
-- While materials remain workshop-level records without module ownership, participants receive them only after every module in that workshop is `completed`; admins may access them for authoring at any stage.
+- When reviewing prompts in a processing or completed module, the final prompt's Next action returns to that workshop's module list. It does not show module-completion or RSVP messaging, since review cannot earn or change an RSVP.
+- Read-only response fields in processing/completed prompts should signal that submissions are closed rather than inviting an answer, and should not animate like editable inputs on hover or focus.
+- Materials remain workshop-level records without module ownership. No materials action appears while any module is pending or open. Once every module is at least processing, admins alone may prepare or edit materials. Only when every module is completed may participants and admins view materials and download the PDF. A blocked viewer says "Materials are being prepared, check back shortly."
 - Workshops may contain multiple modules. RSVP eligibility requires completing all required modules in the workshop.
 - RSVP must not be created after only one module in a multi-module workshop unless that workshop truly has only one required module.
 - Guest RSVP records are reservations, not self-confirmed attendance; the account upgrade gates access and self-confirmation, but admin check-in can scan an unconfirmed RSVP.
@@ -112,14 +119,17 @@ The MVP should support a complete public-to-member journey:
 
 ### Community responses and analytics visibility
 
-- Participants should see community responses and prompt analytics only after they have responded to that prompt themselves.
+- Before a workshop date has passed, participants see community responses and prompt analytics only after responding to that prompt themselves. Once the date has passed, completed modules expose approved responses to registered participants, guests, and public visitors, whether or not they answered. Public visitors and guests receive an anonymous response projection; registered participants may see response author names. Public-safe prompt analytics are available in the preview; authenticated prompt analytics and AI analysis require a registered account. Admin and AI analysis content remains locked in the public preview.
 - Admins can see responses and analytics before responding because they need to review and approve responses.
 - Normal users should only see approved responses in community views and analytics.
 - Admin moderation is intentionally human-in-the-loop for MVP.
+- Workshop responses persist an explicit `pending`, `approved`, or `declined` moderation state. New free-text responses start pending; structured responses that use automatic acceptance start approved. Only approved responses enter community views, formulaic analytics, and AI analysis. The existing acceptance flag remains synchronized with that state for these read paths.
+- Legacy rows with acceptance `0` have no recorded review history, so the Step 4 migration classifies them as pending. Admins must review them intentionally; the migration cannot infer which were previously declined.
 - Add an admin notification when a user response needs approval.
 - Approval standards should be documented clearly enough that a trained AI agent could follow them in the future.
 - Future direction: AI may assist with approval/rejection drafts and rationale, but human review remains the MVP standard.
 - If a response is declined while the module is still `open`, users should be able to revise and resubmit before the module moves to `processing`.
+- A revision changes the owner's existing declined response back to pending. Pending and approved responses cannot be revised through this flow.
 - Decline/rejection notifications must warn users about the time-sensitive edit window and include a link/button back to the prompt when editing is still allowed.
 - Once the module is `processing`, nobody should be able to submit or revise prompt responses, and rejected responses should not be included in analysis.
 - If a response is declined, users should eventually have a clear path to ask the team for more context.
@@ -140,6 +150,16 @@ The MVP should support a complete public-to-member journey:
 - AI analysis should be manually triggered by an admin, not automatically queued for every prompt during module processing.
 - Formulaic analytics should remain available for structured prompt types where appropriate.
 - AI output should be treated as analysis support, not automatic moderation authority for MVP.
+
+### Support activity history
+
+- Build structured activity history before its UI; keep command-line process logs for diagnostics.
+- Use a MySQL event table with UTC timestamps, actor and affected participant IDs, resource references, request/job references, and small allowlisted metadata. Never duplicate answers, messages, credentials or proof-bearing URLs.
+- Implemented instrumentation covers registered response submission/revision, admin moderation, guest saves/upgrades, workshop RSVP earning/confirmation/check-in, notification queue/skip/provider/failure outcomes, ordinary registration/login/email verification, manual/scheduled module transitions, and paid/membership ticket creation/claim/status changes. Account, module and ticket database changes commit atomically with history; login and payment-rejection observations are best effort. Replays/no-op state changes do not add success events. Ticket cancellation is not a refund. Notification acceptance is distinct from delivery; external-outcome logging is best effort and does not change provider retry policy. Missing events do not establish that an action never occurred.
+- Activity reads are admin-only, independent of membership and merit tiers. Lists are date-bounded and cursor-paginated. No public write or ordinary edit/delete API.
+- Retain activity for 90 days with bounded scheduled cleanup; target 7–14 days of rotated technical logs. Confirm deployed VM capacity and actual growth before increasing retention.
+- The activity migrations are verified on local `mtc3_dev`; API/worker logging, mocked payment creation/confirmation and mocked delivery outcomes passed end-to-end with temporary fixtures removed afterward. Production rollout and real provider validation remain separate.
+- The first admin Activity UI is implemented at `/admin/activity`: date/event/outcome and exact-reference filters, admin-only email/username prefix lookup to select a participant, cursor pagination and expandable event details. Use the site’s existing white cards, black borders/shadows and tan controls. Charts remain deferred. Follow [MVP Logging Plan](MVP_LOGGING_PLAN.md) for scope, event inventory, deployment and validation.
 
 ### Notifications
 
@@ -177,7 +197,7 @@ Potential reminder behavior for partial public preview saves:
 - Workshop locations remain account-gated because workshops require an account and RSVP.
 - Users must register or provide email/account context before buying a ticket because tickets need to be emailed and associated with a user.
 - Public users may buy one-off showcase tickets by providing an email before Stripe checkout. Existing registered-user emails should be directed to login rather than silently attaching ticket purchases without authentication.
-- Public showcase detail pages should expose safe linked-workshop cards. Any card with public-previewable modules offers `Preview`; account creation remains the path to RSVP and private workshop data.
+- Public showcase detail pages should expose safe linked-workshop cards. Any card with public-previewable modules offers `Preview`; account creation remains the path to RSVP and account-gated workshop data.
 - Past showcase detail pages are read-only archives: do not show ticket purchase/claim actions, and reject new ticket purchases or membership claims at the backend once the showcase time has passed.
 - Fixed paid ticket price for MVP: `$30`.
 - Non-member ticket purchase flow should also present membership as an alternative option.

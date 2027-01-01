@@ -136,6 +136,7 @@ export function WorkshopReviewPanel({
             allResponses={responses}
             templateId={currentPrompt.prompt_template_id}
             isAdmin={true}
+            moduleStatus={modules.find((module) => String(module.workshop_module_id) === String(selectedModuleId))?.workshop_module_status}
             promptOptions={currentPrompt.workshop_prompt_options}
             currentUserResponseId={null}
             currentUserName={"Admin"}

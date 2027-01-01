@@ -1,3 +1,4 @@
+import { changeTicketStatus, claimMembershipTicket, createMembershipBatch } from './services/ticketActivityService.js';
 import express from 'express';
 import { authenticateToken, authenticateTokenAdmin, connection } from './app.js';
 import notificationQueue from './queues/notificationQueue.js';
@@ -11,7 +12,7 @@ showcasesRouter.get('/public', async (_req, res) => {
         const [rows] = await connection.query(
             `SELECT showcase_id, showcase_name, showcase_description,
                     showcase_date, showcase_location,
-                    CASE WHEN showcase_date <= NOW() THEN 'completed' ELSE 'upcoming' END AS showcase_status
+                    CASE WHEN showcase_date <= UTC_TIMESTAMP() THEN 'completed' ELSE 'upcoming' END AS showcase_status
              FROM showcases
              ORDER BY showcase_date DESC`
         );
@@ -33,7 +34,7 @@ showcasesRouter.get('/public/:showcaseId', async (req, res) => {
         const [[showcase]] = await connection.query(
             `SELECT showcase_id, showcase_name, showcase_description,
                     showcase_date, showcase_location,
-                    CASE WHEN showcase_date <= NOW() THEN 'completed' ELSE 'upcoming' END AS showcase_status
+                    CASE WHEN showcase_date <= UTC_TIMESTAMP() THEN 'completed' ELSE 'upcoming' END AS showcase_status
              FROM showcases
              WHERE showcase_id = ?`,
             [showcaseId]
@@ -46,13 +47,23 @@ showcasesRouter.get('/public/:showcaseId', async (req, res) => {
         const [workshops] = await connection.query(
             `SELECT w.workshop_id, w.workshop_name, w.workshop_description,
                     w.workshop_date, w.workshop_public,
-                    EXISTS (
+                    (w.workshop_date <= UTC_TIMESTAMP() OR w.workshop_id = (
+                        SELECT next_workshop.workshop_id FROM workshops next_workshop
+                        WHERE next_workshop.workshop_date > UTC_TIMESTAMP()
+                        ORDER BY next_workshop.workshop_date ASC, next_workshop.workshop_id DESC
+                        LIMIT 1
+                    )) AND EXISTS (
                         SELECT 1
                         FROM workshop_modules wm
                         WHERE wm.workshop_id = w.workshop_id
                           AND wm.workshop_module_status != 'pending'
                     ) AS preview_available,
-                    (w.workshop_date > NOW() AND EXISTS (
+                    (w.workshop_date > UTC_TIMESTAMP() AND w.workshop_id = (
+                        SELECT next_workshop.workshop_id FROM workshops next_workshop
+                        WHERE next_workshop.workshop_date > UTC_TIMESTAMP()
+                        ORDER BY next_workshop.workshop_date ASC, next_workshop.workshop_id DESC
+                        LIMIT 1
+                    ) AND EXISTS (
                         SELECT 1
                         FROM workshop_modules wm
                         JOIN workshop_prompts wp ON wp.workshop_module_id = wm.workshop_module_id
@@ -268,43 +279,11 @@ showcasesRouter.post('/:showcaseId/batch-tickets', authenticateTokenAdmin, async
     try {
         const { showcaseId } = req.params;
 
-        // Verify the showcase exists and has not already happened.
-        const [[showcase]] = await connection.query(
-            `SELECT showcase_id, (showcase_date > NOW()) AS ticket_claims_open
-             FROM showcases
-             WHERE showcase_id = ?`,
-            [showcaseId]
-        );
-        if (!showcase) {
-            return res.status(404).json({ error: 'Showcase not found' });
-        }
-        if (!showcase.ticket_claims_open) {
-            return res.status(410).json({ error: 'Ticket claims have ended for this showcase.' });
-        }
-
-        // Find active subscribers without a ticket for this showcase
-        const [eligibleUsers] = await connection.query(
-            `SELECT us.user_id
-             FROM user_subscriptions us
-             WHERE us.status = 'active'
-               AND us.user_id NOT IN (
-                   SELECT st.user_id FROM showcase_tickets st
-                   WHERE st.showcase_id = ? AND st.ticket_status != 'cancelled'
-               )`,
-            [showcaseId]
-        );
-
-        if (eligibleUsers.length === 0) {
-            return res.status(200).json({ ok: true, ticketsCreated: 0 });
-        }
-
-        const values = eligibleUsers.map(u => [showcaseId, u.user_id, 'membership', 'unconfirmed', 0.00]);
-
-        await connection.query(
-            `INSERT INTO showcase_tickets (showcase_id, user_id, ticket_type, ticket_status, price_paid)
-             VALUES ?`,
-            [values]
-        );
+        const batch = await createMembershipBatch(connection, { showcaseId, actorKind: 'admin',
+            actorUserId: req.user.user_id, requestId: req.requestId, source: 'admin_batch' });
+        if (batch.error) return res.status(batch.status).json({ error: batch.error });
+        const eligibleUsers = batch.userIds.map(user_id => ({ user_id }));
+        if (!eligibleUsers.length) return res.status(200).json({ ok: true, ticketsCreated: 0 });
 
         // Enqueue showcase RSVP unconfirmed notification for the new ticket holders
         try {
@@ -393,14 +372,10 @@ showcasesRouter.put('/tickets/:ticketId/confirm', authenticateToken, async (req,
         const { ticketId } = req.params;
         const userId = req.user.user_id;
 
-        const [result] = await connection.execute(
-            `UPDATE showcase_tickets
-             SET ticket_status = 'confirmed'
-             WHERE ticket_id = ? AND user_id = ? AND ticket_status = 'unconfirmed'`,
-            [ticketId, userId]
-        );
+        const result = await changeTicketStatus(connection, { ticketId, userId, action: 'confirm',
+            actorKind: req.user.is_admin ? 'admin' : 'user', actorUserId: userId, requestId: req.requestId, source: 'api' });
 
-        if (result.affectedRows === 0) {
+        if (!result.changed) {
             return res.status(404).json({ error: 'Ticket not found or already confirmed' });
         }
 
@@ -417,14 +392,10 @@ showcasesRouter.put('/tickets/:ticketId/unconfirm', authenticateToken, async (re
         const { ticketId } = req.params;
         const userId = req.user.user_id;
 
-        const [result] = await connection.execute(
-            `UPDATE showcase_tickets
-             SET ticket_status = 'unconfirmed'
-             WHERE ticket_id = ? AND user_id = ? AND ticket_status = 'confirmed'`,
-            [ticketId, userId]
-        );
+        const result = await changeTicketStatus(connection, { ticketId, userId, action: 'unconfirm',
+            actorKind: req.user.is_admin ? 'admin' : 'user', actorUserId: userId, requestId: req.requestId, source: 'api' });
 
-        if (result.affectedRows === 0) {
+        if (!result.changed) {
             return res.status(404).json({ error: 'Ticket not found or already unconfirmed' });
         }
 
@@ -442,59 +413,10 @@ showcasesRouter.post('/:showcaseId/claim-membership-ticket', authenticateToken, 
         const { showcaseId } = req.params;
         const userId = req.user.user_id;
 
-        // Verify active subscription
-        const [[sub]] = await connection.query(
-            'SELECT subscription_id FROM user_subscriptions WHERE user_id = ? AND status = "active"',
-            [userId]
-        );
-        if (!sub) {
-            return res.status(403).json({ error: 'Active membership required' });
-        }
-
-        // Verify the showcase exists and has not already happened.
-        const [[showcase]] = await connection.query(
-            `SELECT showcase_id, (showcase_date > NOW()) AS ticket_claims_open
-             FROM showcases
-             WHERE showcase_id = ?`,
-            [showcaseId]
-        );
-        if (!showcase) {
-            return res.status(404).json({ error: 'Showcase not found' });
-        }
-        if (!showcase.ticket_claims_open) {
-            return res.status(410).json({ error: 'Ticket claims have ended for this showcase.' });
-        }
-
-        // Check for existing ticket (any status)
-        const [[existing]] = await connection.query(
-            'SELECT ticket_id, ticket_status FROM showcase_tickets WHERE showcase_id = ? AND user_id = ?',
-            [showcaseId, userId]
-        );
-
-        if (existing) {
-            // Already confirmed — nothing to do
-            if (existing.ticket_status === 'confirmed') {
-                return res.status(200).json({ ticket: existing });
-            }
-            // Cancelled or unconfirmed — reactivate
-            await connection.execute(
-                `UPDATE showcase_tickets SET ticket_status = 'confirmed' WHERE ticket_id = ?`,
-                [existing.ticket_id]
-            );
-            return res.status(200).json({
-                ticket: { ...existing, ticket_status: 'confirmed' }
-            });
-        }
-
-        const [result] = await connection.query(
-            `INSERT INTO showcase_tickets (showcase_id, user_id, ticket_type, ticket_status, price_paid)
-             VALUES (?, ?, 'membership', 'confirmed', 0.00)`,
-            [showcaseId, userId]
-        );
-
-        return res.status(201).json({
-            ticket: { ticket_id: result.insertId, ticket_status: 'confirmed', ticket_type: 'membership' }
-        });
+        const result = await claimMembershipTicket(connection, { showcaseId, userId,
+            actorKind: req.user.is_admin ? 'admin' : 'user', actorUserId: userId, requestId: req.requestId, source: 'membership_claim' });
+        if (result.error) return res.status(result.status).json({ error: result.error });
+        return res.status(result.created ? 201 : 200).json({ ticket: result.ticket });
     } catch (error) {
         console.error('claim-membership-ticket error:', error);
         res.status(500).json({ error: 'Internal Server Error' });
@@ -508,14 +430,10 @@ showcasesRouter.put('/tickets/:ticketId/cancel', authenticateToken, async (req, 
         const { ticketId } = req.params;
         const userId = req.user.user_id;
 
-        const [result] = await connection.execute(
-            `UPDATE showcase_tickets
-             SET ticket_status = 'cancelled'
-             WHERE ticket_id = ? AND user_id = ? AND ticket_status != 'cancelled'`,
-            [ticketId, userId]
-        );
+        const result = await changeTicketStatus(connection, { ticketId, userId, action: 'cancel',
+            actorKind: req.user.is_admin ? 'admin' : 'user', actorUserId: userId, requestId: req.requestId, source: 'api' });
 
-        if (result.affectedRows === 0) {
+        if (!result.changed) {
             return res.status(404).json({ error: 'Ticket not found or already cancelled' });
         }
 

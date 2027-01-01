@@ -13,6 +13,7 @@ import { ArchiveViewToggle } from "../components/ArchiveViewToggle.jsx";
 
 export function ShowcasesPage() {
     const [showcases, setShowcases] = useState([]);
+    const [now, setNow] = useState(() => Date.now());
     const [isAdmin, setIsAdmin] = useState(false);
     const { key: locationKey } = useLocation();
     const [searchParams, setSearchParams] = useSearchParams();
@@ -39,6 +40,11 @@ export function ShowcasesPage() {
     const userId = decodedToken?.user_id;
     const hasValidToken = Boolean(accessToken && userId);
     const hasAccountAccess = hasValidToken && decodedToken?.user_type !== "guest";
+
+    useEffect(() => {
+        const timer = window.setInterval(() => setNow(Date.now()), 1000);
+        return () => window.clearInterval(timer);
+    }, []);
 
     // ── Fetch showcases ──
     useEffect(() => {
@@ -88,7 +94,6 @@ export function ShowcasesPage() {
 
     // ── Group showcases: current (nearest future), upcoming (other future), past ──
     const { currentShowcase, upcomingShowcases, pastShowcases } = useMemo(() => {
-        const now = new Date();
         const future = showcases
             .filter(s => new Date(s.showcase_date) >= now)
             .sort((a, b) => new Date(a.showcase_date) - new Date(b.showcase_date));
@@ -101,7 +106,7 @@ export function ShowcasesPage() {
             upcomingShowcases: future.slice(1),
             pastShowcases: past,
         };
-    }, [showcases]);
+    }, [showcases, now]);
 
     // ── Showcase creation helpers ──
     const showcaseSteps = [

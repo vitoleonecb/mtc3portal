@@ -1,3 +1,4 @@
+import { activityContext } from './activityContext.js';
 /**
  * Standalone cycle-scheduling logic used by the moduleWorker for auto-repeat.
  *
@@ -88,22 +89,22 @@ export async function scheduleNextCycle(workshopId) {
     const procDelay = Math.max(0, processingAt.diff(dayjs(), 'millisecond'));
     const compDelay = Math.max(0, completedAt.diff(dayjs(), 'millisecond'));
 
-    const openJob = await moduleQueue.add('openModule', { moduleId: mid, workshopId }, { delay: openDelay });
-    const procJob = await moduleQueue.add('processModule', { moduleId: mid, workshopId }, { delay: procDelay });
-    const compJob = await moduleQueue.add('completeModule', { moduleId: mid, workshopId }, { delay: compDelay });
+    const openJob = await moduleQueue.add('openModule', { moduleId: mid, workshopId, _activity: { requestId: activityContext().requestId } }, { delay: openDelay });
+    const procJob = await moduleQueue.add('processModule', { moduleId: mid, workshopId, _activity: { requestId: activityContext().requestId } }, { delay: procDelay });
+    const compJob = await moduleQueue.add('completeModule', { moduleId: mid, workshopId, _activity: { requestId: activityContext().requestId } }, { delay: compDelay });
 
     // Schedule last-day reminder ~12s before processing starts
     const reminderDelay = Math.max(0, procDelay - 12000);
-    const reminderJob = await notificationQueue.add('lastDayReminder', { moduleId: mid, workshopId }, { delay: reminderDelay });
+    const reminderJob = await notificationQueue.add('lastDayReminder', { moduleId: mid, workshopId, _activity: { requestId: activityContext().requestId } }, { delay: reminderDelay });
 
-    console.log(`[cycle] auto-repeat jobs enqueued: workshopId=${workshopId}, moduleId=${mid}, openJobId=${openJob.id}, procJobId=${procJob.id}, compJobId=${compJob.id}, reminderJobId=${reminderJob.id}`);
+    console.log(`[cycle] auto-repeat jobs enqueued: workshopId=${workshopId}, moduleId=${mid}, openJobId=${openJob.id}, procJobId=${procJob.id}, compJobId=${compJob.id}, reminderJobId=${reminderJob?.id ?? 'skipped'}`);
 
     jobRecords.push(
       [workshopId, mid, openJob.id, 'openModule', openAt.toDate(), 'pending'],
       [workshopId, mid, procJob.id, 'processModule', processingAt.toDate(), 'pending'],
       [workshopId, mid, compJob.id, 'completeModule', completedAt.toDate(), 'pending'],
-      [workshopId, mid, reminderJob.id, 'lastDayReminder', processingAt.toDate(), 'pending'],
     );
+    if (reminderJob) jobRecords.push([workshopId, mid, reminderJob.id, 'lastDayReminder', processingAt.toDate(), 'pending']);
   }
 
   if (jobRecords.length > 0) {

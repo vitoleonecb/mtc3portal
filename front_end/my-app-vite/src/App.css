@@ -113,18 +113,6 @@ html {
   padding-bottom: 8rem; /* slightly larger than .moduleNavigatorContainer height (7rem) */
 }
 
-/* White column that hides background shapes behind main content */
-.contentBackplate {
-  position: absolute;
-  top: 0;
-  bottom: 0;
-  left: 50%;
-  transform: translateX(-50%);
-  /* Slightly wider than the main column to create a solid white sliver */
-  width: calc(var(--element-width) + 20px);
-  background: #ffffff;
-  z-index: -1; /* above background layer (-3), below content (auto) */
-}
 /* Optional extra wrapper; currently unused for fading since the
    RandomBackgroundLayer itself is masked. Left as a no-op so markup stays. */
 .contentFade {
@@ -199,6 +187,11 @@ html {
 .ratingPATH {
   cursor: pointer;
   transition: ease .3s;
+}
+
+.ratingSVG.disabled,
+.ratingSVG.disabled .ratingPATH {
+  cursor: default;
 }
 
 .ModuleHeader {
@@ -360,6 +353,12 @@ progress {
   box-shadow: -4px 4px black !important;
 }
 
+.OpenResponse.no_hover,
+.OpenResponse.no_hover:hover {
+  cursor: default !important;
+  pointer-events: auto;
+}
+
 .OpenResponse.no_hover:focus,
 .AdminAnalysisTextarea.no_hover:focus,
 .AiAnalysisTextarea.no_hover:focus {
@@ -514,7 +513,7 @@ div.progressContainer {
   padding: 1rem;
 }
 
-.ProcessorResponseContainer:hover svg path {
+.ProcessorResponseContainer:hover svg:not(.tr-fig) path {
   stroke: white;
 }
 
@@ -564,10 +563,10 @@ div.progressContainer {
   cursor: pointer;
 }
 
-.workshopCardContainer:hover svg path,
-.workshopCardContainer:hover svg circle,
-.workshopCardContainer:hover svg line,
-.workshopCardContainer:hover svg polyline {
+.workshopCardContainer:hover svg:not(.tr-fig) path,
+.workshopCardContainer:hover svg:not(.tr-fig) circle,
+.workshopCardContainer:hover svg:not(.tr-fig) line,
+.workshopCardContainer:hover svg:not(.tr-fig) polyline {
   stroke: white;
 }
 
@@ -578,23 +577,23 @@ div.progressContainer {
   color: white;
 }
 
-.workshopDetailCard svg path,
-.workshopDetailCard svg circle,
-.workshopDetailCard svg line,
-.workshopDetailCard svg rect,
-.workshopDetailCard svg polyline {
+.workshopDetailCard svg:not(.tr-fig) path,
+.workshopDetailCard svg:not(.tr-fig) circle,
+.workshopDetailCard svg:not(.tr-fig) line,
+.workshopDetailCard svg:not(.tr-fig) rect,
+.workshopDetailCard svg:not(.tr-fig) polyline {
   stroke: white;
 }
 
 /* Lock button SVG inherits color from the button, not the card */
-.workshopDetailCard-lockedBtn svg path,
-.workshopDetailCard-lockedBtn svg circle,
-.workshopDetailCard-lockedBtn svg rect {
+.workshopDetailCard-lockedBtn svg:not(.tr-fig) path,
+.workshopDetailCard-lockedBtn svg:not(.tr-fig) circle,
+.workshopDetailCard-lockedBtn svg:not(.tr-fig) rect {
   stroke: currentColor;
   fill: none;
 }
 
-.workshopDetailCard-lockedBtn svg circle:last-child {
+.workshopDetailCard-lockedBtn svg:not(.tr-fig) circle:last-child {
   fill: currentColor;
   stroke: none;
 }
@@ -632,22 +631,22 @@ div.progressContainer {
   cursor: pointer;
 }
 
-.workshopDetailCard:hover svg path,
-.workshopDetailCard:hover svg circle,
-.workshopDetailCard:hover svg line,
-.workshopDetailCard:hover svg rect,
-.workshopDetailCard:hover svg polyline {
+.workshopDetailCard:hover svg:not(.tr-fig) path,
+.workshopDetailCard:hover svg:not(.tr-fig) circle,
+.workshopDetailCard:hover svg:not(.tr-fig) line,
+.workshopDetailCard:hover svg:not(.tr-fig) rect,
+.workshopDetailCard:hover svg:not(.tr-fig) polyline {
   stroke: white;
 }
 
 /* On card hover the locked button flips to white icon via color */
-.workshopDetailCard:hover .workshopDetailCard-lockedBtn svg path,
-.workshopDetailCard:hover .workshopDetailCard-lockedBtn svg circle,
-.workshopDetailCard:hover .workshopDetailCard-lockedBtn svg rect {
+.workshopDetailCard:hover .workshopDetailCard-lockedBtn svg:not(.tr-fig) path,
+.workshopDetailCard:hover .workshopDetailCard-lockedBtn svg:not(.tr-fig) circle,
+.workshopDetailCard:hover .workshopDetailCard-lockedBtn svg:not(.tr-fig) rect {
   stroke: currentColor;
 }
 
-.workshopDetailCard:hover .workshopDetailCard-lockedBtn svg circle:last-child {
+.workshopDetailCard:hover .workshopDetailCard-lockedBtn svg:not(.tr-fig) circle:last-child {
   fill: currentColor;
   stroke: none;
 }
@@ -671,7 +670,6 @@ div.progressContainer {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 0.45rem;
   min-height: 2.75rem;
   padding: 0 1rem;
   border: 1px solid black;
@@ -684,6 +682,13 @@ div.progressContainer {
   white-space: nowrap;
 }
 
+.showcaseCancelledTicketLabel {
+  max-width: 17rem;
+  white-space: normal;
+  text-align: center;
+  gap: 0.25rem;
+}
+
 .linkNoUnderLine {
   text-decoration: none;
   color: #000;
@@ -691,6 +696,18 @@ div.progressContainer {
 
 .cardLink {
   display: contents;
+}
+
+/* Keep card links' hit area on the visible card instead of the full row. */
+.cardLink > .linkNoUnderLine:has(> .workshopCardContainer) {
+  display: block;
+  width: var(--element-width);
+  margin: 40px auto 20px;
+}
+
+.cardLink > .linkNoUnderLine > .workshopCardContainer {
+  width: 100%;
+  margin: 0;
 }
 
 #workshopCardDescription {
@@ -946,11 +963,24 @@ div.progressContainer {
   font-family: sans-serif;
   font-weight: lighter;
   font-size: 40px;
-  background-color: white;
+  background-color: transparent;
   padding: 0px 0px;
   border-radius: 16px;
   width: fit-content;
-  box-shadow: -4px 0px white;  
+  box-shadow: none;
+}
+
+h1,
+h2,
+h3,
+h4,
+h5,
+h6,
+.CompletedHeading,
+.ProcessingHeading,
+.OpenHeading,
+.PendingHeading {
+  cursor: default;
 }
 
 .Heading2 {
@@ -962,9 +992,37 @@ div.progressContainer {
   margin-right: auto;
   font-family: sans-serif;
   font-weight: lighter;
-  background-color: white;
+  background-color: transparent;
   padding: 7px;
   border-radius: 30px;     
+}
+
+/* The accessible text stays black. Only its aria-hidden copy is masked white
+   over the actual rounded geometry of black background tiles. */
+.Heading1,
+.Heading2,
+:is(.OpenHeading, .ProcessingHeading, .CompletedHeading, .PendingHeading) > h2 {
+  position: relative;
+  color: #000;
+  text-shadow: none;
+}
+.heading-contrast-copy {
+  position: absolute;
+  inset: 0;
+  padding: inherit;
+  border: inherit;
+  font: inherit;
+  letter-spacing: inherit;
+  text-align: inherit;
+  color: #fff;
+  pointer-events: none;
+  user-select: none;
+  -webkit-user-select: none;
+  opacity: 0;
+  -webkit-mask-repeat: no-repeat;
+  mask-repeat: no-repeat;
+  -webkit-mask-size: 100% 100%;
+  mask-size: 100% 100%;
 }
 
 .DropdownPromptContainer {
@@ -1038,7 +1096,7 @@ div.progressContainer {
   display: grid;
   grid-template-columns: .2fr 5fr;
   align-items: center;
-  background-color: white;
+  background-color: transparent;
   padding: 7px;
   border-radius: 30px;      
 }
@@ -1073,7 +1131,7 @@ div.progressContainer {
   transition: ease .4s;
 }
 
-.MainNavCardContainer:hover button svg polyline {
+.MainNavCardContainer:hover button svg:not(.tr-fig) polyline {
   stroke: white;
 }
 
@@ -1083,10 +1141,10 @@ div.progressContainer {
 }
 
 /* Icons always white */
-.showcaseDetailCard svg path,
-.showcaseDetailCard svg circle,
-.showcaseDetailCard svg line,
-.showcaseDetailCard svg polyline {
+.showcaseDetailCard svg:not(.tr-fig) path,
+.showcaseDetailCard svg:not(.tr-fig) circle,
+.showcaseDetailCard svg:not(.tr-fig) line,
+.showcaseDetailCard svg:not(.tr-fig) polyline {
   stroke: white;
 }
 
@@ -1102,10 +1160,14 @@ div.progressContainer {
   cursor: pointer;
 }
 
-.showcaseDetailCard:hover svg path,
-.showcaseDetailCard:hover svg circle,
-.showcaseDetailCard:hover svg line,
-.showcaseDetailCard:hover svg polyline {
+.showcaseDetailCard--past:hover {
+  cursor: default;
+}
+
+.showcaseDetailCard:hover svg:not(.tr-fig) path,
+.showcaseDetailCard:hover svg:not(.tr-fig) circle,
+.showcaseDetailCard:hover svg:not(.tr-fig) line,
+.showcaseDetailCard:hover svg:not(.tr-fig) polyline {
   stroke: white;
 }
 
@@ -1268,6 +1330,11 @@ body.dnd-spectrum-dragging {
     transition: ease .4s;
 }
 
+.multipleChoiceButton.disabled,
+.checkBoxButton.disabled {
+  cursor: default;
+}
+
 .checkBoxButton {
   display: grid;
   grid-template-columns: 1fr 10fr;
@@ -1292,7 +1359,7 @@ body.dnd-spectrum-dragging {
   transform: translateX(-50%);
   width: calc(var(--element-width) + 10px);
   z-index: 1000;
-  background: white;
+  background: transparent;
   display: flex;
   align-items: center;
   gap: 1rem;
@@ -1359,7 +1426,7 @@ body.dnd-spectrum-dragging {
   transition: ease .3s;
 }
 
-.nextButton:hover svg path {
+.nextButton:hover svg:not(.tr-fig) path {
   stroke: white;
 }
 
@@ -1376,7 +1443,7 @@ body.dnd-spectrum-dragging {
   cursor: pointer;
 }
 
-.previousButton:hover svg path {
+.previousButton:hover svg:not(.tr-fig) path {
   stroke: white;
 }
 
@@ -1990,6 +2057,50 @@ rect:hover {
   transition: ease .4s;
 }
 
+.moderationControl {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.75rem;
+  margin-top: 1rem;
+}
+
+.moderationControl .logInButton {
+  margin: 0;
+}
+
+.moderationStatusButton[data-state="approved"] {
+  background-color: #57A15E;
+}
+
+.moderationStatusButton[data-state="declined"] {
+  background-color: rgb(153, 66, 66);
+  color: white;
+}
+
+.moderationStatusButton[data-state="pending"] {
+  background-color: #D2A478;
+}
+
+.moderationStatusMenu {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+}
+
+.declinedResponseNotice {
+  width: var(--element-width);
+  margin: 1rem auto;
+  padding: 1rem;
+  border: 1px solid black;
+  border-radius: 20px;
+  box-shadow: -4px 4px black;
+}
+
+.declinedResponseNotice .logInButton {
+  margin: 0;
+}
+
 /* Pressed/active state variant for RSVP confirmed */
 .logInButton.logInButton--pressed,
 .logInButton.logInButton--pressed:hover {
@@ -2018,6 +2129,62 @@ rect:hover {
   box-shadow: -2px 2px #888;
 }
 
+.workshopAccessGate {
+  width: var(--element-width);
+  box-sizing: border-box;
+  margin: 3rem auto;
+  padding: 2rem;
+  border: 1px solid black;
+  border-radius: 20px;
+  background: white;
+  box-shadow: -4px 4px black;
+  text-align: center;
+}
+
+.workshopAccessGate h1 {
+  margin: 0 0 1rem;
+  font-size: clamp(1.5rem, 3vw, 2rem);
+  font-weight: lighter;
+}
+
+.workshopAccessGate p {
+  margin: 0 auto 1.5rem;
+  max-width: 34rem;
+  line-height: 1.5;
+}
+
+.workshopAccessGateActions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 1rem;
+}
+
+.workshopAccessGateButton {
+  padding: 0.75rem 1.25rem;
+  border: 1px solid black;
+  border-radius: 20px;
+  background: white;
+  box-shadow: -4px 4px black;
+  color: black;
+  text-decoration: none;
+}
+
+.workshopAccessGateButton:hover {
+  box-shadow: -2px 2px black;
+}
+
+.workshopAccessGateButton:focus-visible,
+.workshopAccessGateButton:active {
+  box-shadow: none;
+}
+
+.workshopAccessGatePreview {
+  color: rgb(153, 66, 66);
+  text-decoration: underline;
+}
+
 .createButtonContainer {
   display: block;
   margin-left: auto;
@@ -2034,22 +2201,25 @@ rect:hover {
   width: 80%;
 }
 
-.createButton:hover svg polyline {
+.createButton:hover svg:not(.tr-fig) polyline {
   stroke: white;
 }
 
-.createButton:hover svg line {
+.createButton:hover svg:not(.tr-fig) line {
   stroke: white;
 }
 
 .createButton {
-  display: block;
-  width: 40px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 auto;
+  width: 3rem;
   height: 3rem;
   margin-right: auto;
   margin-left: auto;
   border: black 1px solid;
-  border-radius: 10px;
+  border-radius: 15px;
   background-color: white;
   box-shadow: -4px 4px black;
   font-size: .9rem;
@@ -2088,6 +2258,22 @@ rect:hover {
 
 .createButton:focus {
   box-shadow: none;
+}
+
+.createButton:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+.createButton:disabled:hover {
+  background-color: white;
+  color: inherit;
+  box-shadow: -4px 4px black;
+}
+
+.createButton:disabled:hover svg:not(.tr-fig) line,
+.createButton:disabled:hover svg:not(.tr-fig) polyline {
+  stroke: black;
 }
 
 .cancelButton {
@@ -2158,7 +2344,7 @@ rect:hover {
   font-size: .9rem;
 }
 
-.approvedButtonSelected svg polyline{
+.approvedButtonSelected svg:not(.tr-fig) polyline{
   stroke: white;
 }
 
@@ -2335,6 +2521,12 @@ rect:hover {
   box-shadow: -2px 2px black;
 }
 
+.ShortResponseArea.no_hover,
+.ShortResponseArea.no_hover:hover {
+  cursor: default;
+  box-shadow: -4px 4px black;
+}
+
 .ShortResponseArea:focus {
   box-shadow: none;
 }
@@ -2381,7 +2573,7 @@ rect:hover {
   transition: ease .4s;
 }
 
-.pendingButton:hover svg path {
+.pendingButton:hover svg:not(.tr-fig) path {
   stroke: white;
 }
 
@@ -2471,6 +2663,30 @@ rect:hover {
   background-color: white;
 }
 
+.dropDownButton.disabled,
+.dropDownButton.disabled:hover {
+  color: black;
+  background-color: white;
+  box-shadow: -4px 4px black;
+  cursor: default;
+}
+
+.dropDownButton.disabled:hover .dropDownArrowPath {
+  stroke: black;
+}
+
+.readOnlyPrompt,
+.readOnlyPrompt * {
+  cursor: default !important;
+}
+
+.readOnlyPrompt .OpenResponse:hover,
+.readOnlyPrompt .OpenResponse:focus,
+.readOnlyPrompt .ShortResponseArea:hover,
+.readOnlyPrompt .ShortResponseArea:focus {
+  box-shadow: -4px 4px black !important;
+}
+
 .dropDownButton:hover .dropDownArrowPath {
   stroke: white;
 }
@@ -2484,23 +2700,23 @@ rect:hover {
   }
 
 
-.openButton:hover svg path {
+.openButton:hover svg:not(.tr-fig) path {
   stroke: white;
 }
 
-.openButton:hover svg circle {
+.openButton:hover svg:not(.tr-fig) circle {
   fill: white;
 }
 
-.openButton svg circle {
+.openButton svg:not(.tr-fig) circle {
   fill: #000000;
 }
 
-.openButton svg path {
+.openButton svg:not(.tr-fig) path {
   stroke: #000000;
 }
 
-.completeButton:hover svg path {
+.completeButton:hover svg:not(.tr-fig) path {
   stroke: white;
 }
 
@@ -2573,7 +2789,7 @@ select.dropDown {
 /* Responsive Width and Calendar options*/
 
 :root {
-  --element-width: clamp(45%, calc(75% - 10vw), 75%);
+  --element-width: min(88%, 720px);
 
   /* Colors */
   --mysqlc-bg: #ffffff; /* Popover & trigger background */
@@ -2699,11 +2915,6 @@ select.dropDown {
   margin-bottom: 0;
 }
 
-@media (max-width: 700px) {
-  :root {
-    --element-width: 80%;
-  }
-}
 @media (max-width: 550px) {
   #buttonText {
     font-size: .75rem;
@@ -2716,59 +2927,7 @@ select.dropDown {
   }
 }
 
-@media (min-width: 701px) and (max-width: 800px) {
-  :root {
-    --element-width: clamp(25%, calc(80% - 10vw), 80%);
-  }
-}
-
-@media (min-width: 801px) and (max-width: 900px) {
-  :root {
-    --element-width: clamp(25%, calc(75% - 10vw), 80%);
-  }
-}
-
-@media (min-width: 901px) and (max-width: 1000px) {
-  :root {
-    --element-width: clamp(25%, calc(70% - 10vw), 80%);
-  }
-}
-
-@media (min-width: 1001px) and (max-width: 1100px) {
-  :root {
-    --element-width: clamp(25%, calc(65% - 10vw), 80%);
-  }
-}
-
-@media (min-width: 1101px) and (max-width: 1200px) {
-  :root {
-    --element-width: clamp(25%, calc(60% - 10vw), 80%);
-  }
-}
-
-@media (min-width: 1201px) and (max-width: 1300px) {
-  :root {
-    --element-width: clamp(25%, calc(55% - 10vw), 80%);
-  }
-}
-
-@media (min-width: 1301px) and (max-width: 1400px) {
-  :root {
-    --element-width: clamp(25%, calc(50% - 10vw), 80%);
-  }
-}
-
-@media (min-width: 1401px) and (max-width: 1500px) {
-  :root {
-    --element-width: clamp(25%, calc(45% - 10vw), 80%);
-  }
-}
-
-@media (min-width: 1501px) {
-  :root {
-    --element-width: clamp(25%, calc(40% - 10vw), 80%);
-  }
-}
+/* One fluid column keeps cards and headers aligned without breakpoint jumps. */
 
 /* ---------- Calendar Root container ---------- */
 
@@ -2914,8 +3073,8 @@ select.dropDown {
 
 .mysql-picker__nav-btn {
   padding: 0;
-  width: 40px;
-  height: 40px;
+  width: 3rem;
+  height: 3rem;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -2964,6 +3123,8 @@ select.dropDown {
 
 .mysql-picker__action-btn {
   min-width: 120px;
+  width: auto;
+  padding: 0 1rem;
 }
 
 .mysql-picker__cell--in {
@@ -3000,6 +3161,12 @@ select.dropDown {
 .createButton.mysql-picker__nav-btn:hover,
 .createButton.mysql-picker__action-btn:hover {
   box-shadow: none;
+}
+
+.createButton.mysql-picker__action-btn:disabled:hover {
+  background-color: white;
+  color: inherit;
+  box-shadow: -4px 4px black;
 }
 .mysql-picker__calendar .rdp-table {
   width: auto;
@@ -3398,6 +3565,21 @@ margin-top: 2px;
   margin-right: 0;
 }
 
+.homepageRunnerSaveMessage {
+  max-width: 30rem;
+  margin: 1rem 0 0;
+  text-align: left;
+}
+
+.homepageEmailCapture--saved {
+  margin-top: 0.25rem;
+}
+
+.homepageRunnerNav--saved {
+  justify-content: flex-start;
+  padding: 0.75rem 0 0;
+}
+
 .homepageRunnerMeta {
   display: flex;
   flex-wrap: wrap;
@@ -3552,6 +3734,12 @@ margin-top: 2px;
   flex-basis: 100%;
 }
 
+.homepageRunnerLandingMessage {
+  flex-basis: 100%;
+  margin: 0;
+  text-align: center;
+}
+
 .homepageRunnerFinalState {
   display: flex;
   flex-direction: column;
@@ -3575,6 +3763,57 @@ margin-top: 2px;
   margin-left: 0;
   margin-right: 0;
   margin-bottom: 1rem;
+}
+
+.homepageReminderChoice {
+  display: flex;
+  align-items: flex-start;
+  gap: .75rem;
+  width: 100%;
+  font-size: .875rem;
+  text-align: left;
+  cursor: pointer;
+}
+.homepageReminderChoice input {
+  appearance: none;
+  flex: 0 0 20px;
+  width: 20px;
+  height: 20px;
+  margin: 0;
+  border: 1px solid black;
+  border-radius: 5px;
+  background: white;
+  box-shadow: -4px 4px black;
+  cursor: pointer;
+}
+.homepageReminderChoice input:checked { background: #D2A478; }
+.homepageReminderChoice input:checked::after { content: '✓'; display: block; text-align: center; line-height: 18px; color: black; }
+.homepageReminderChoice input:hover { box-shadow: -2px 2px black; }
+.homepageReminderChoice input:focus-visible { box-shadow: none; outline: 2px solid black; outline-offset: 3px; }
+.homepageReminderChoice input:disabled { opacity: .5; cursor: not-allowed; }
+.homepageReminderControls { width: 100%; text-align: center; }
+.homepageReminderCancel { background: none; border: none; font-size: .875rem; cursor: pointer; }
+.homepageReminderCancel:disabled { opacity: .5; cursor: not-allowed; }
+
+.registrationLinkRecovery {
+  width: var(--element-width);
+  max-width: 100%;
+  margin-left: auto;
+  margin-right: auto;
+  transition: width .5s ease;
+}
+
+.registrationLinkRecovery .Heading2,
+.registrationLinkRecovery .textInput,
+.registrationLinkRecovery .logInButtonContainer,
+.registrationLinkRecovery .registrationError {
+  width: 100%;
+  max-width: 100%;
+  box-sizing: border-box;
+}
+
+.registrationLinkRecovery .registrationError {
+  overflow-wrap: anywhere;
 }
 
 .homepageNotifyCapture {
@@ -3864,10 +4103,10 @@ margin-top: 2px;
   cursor: default;
 }
 
-.workshopCardContainer--actions:hover svg path,
-.workshopCardContainer--actions:hover svg circle,
-.workshopCardContainer--actions:hover svg line,
-.workshopCardContainer--actions:hover svg polyline {
+.workshopCardContainer--actions:hover svg:not(.tr-fig) path,
+.workshopCardContainer--actions:hover svg:not(.tr-fig) circle,
+.workshopCardContainer--actions:hover svg:not(.tr-fig) line,
+.workshopCardContainer--actions:hover svg:not(.tr-fig) polyline {
   stroke: currentColor;
 }
 
@@ -4058,4 +4297,93 @@ margin-top: 2px;
 :where(button, input, select, textarea, a[href], [tabindex], [role="button"], [role="tab"]):focus-visible {
   outline: 2px solid currentColor;
   outline-offset: 2px;
+}
+
+/* Admin activity: same bordered cards and press-in controls as the site. */
+.activityPage { width: var(--element-width); margin: 0 auto; padding-bottom: 2rem; font-family: sans-serif; font-weight: lighter; }
+.activityHeader { margin-bottom: 2rem; background: white; border-radius: 20px; padding: 1.25rem; }
+.activityHeader h1 { font-size: clamp(2rem, 5vw, 2.5rem); font-weight: lighter; margin: .4rem 0 .75rem; }
+.activityEyebrow { font-size: .8rem; text-transform: uppercase; letter-spacing: .1em; }
+.activityPanel, .activityEvent { background: white; border: 1px solid black; border-radius: 20px; box-shadow: -4px 4px black; margin-bottom: 1.5rem; }
+.activityPanel { padding: 1.4rem; }
+.activityPage h2, .activityPage h3 { font-weight: lighter; margin-bottom: 1rem; }
+.activityPage h2 { font-size: 1.4rem; }
+.activityPage h3 { font-size: 1.1rem; }
+.activityPage p { line-height: 1.5; }
+.activityFilterGrid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1.25rem; margin: 1rem 0; }
+.activityFilterGrid label { display: flex; flex-direction: column; gap: .55rem; font-size: .9rem; min-width: 0; }
+.activityFilterGrid input, .activityFilterGrid select, .activityButton { color: black; background: white; border: 1px solid black; border-radius: 20px; box-shadow: -4px 4px black; padding: .7rem .9rem; font: inherit; min-width: 0; min-height: 44px; transition: box-shadow .15s ease, background-color .15s ease; }
+.activityFilterGrid input, .activityFilterGrid select { width: 100%; }
+.activityFilterGrid select, .activityButton { cursor: pointer; }
+.activityButton { display: inline-flex; align-items: center; justify-content: center; text-decoration: none; font-size: .9rem; }
+.activityButton--primary { background: #D2A478; }
+.activityButton:hover:not(:disabled), .activityFilterGrid input:hover, .activityFilterGrid select:hover, .activityEvent:hover { box-shadow: -2px 2px black; }
+.activityButton:focus-visible, .activityFilterGrid input:focus, .activityFilterGrid select:focus, .activityEvent:focus-within { box-shadow: none; }
+.activityButton:focus-visible, .activityFilterGrid input:focus-visible, .activityFilterGrid select:focus-visible, .activityPage summary:focus-visible { outline: 2px solid black; outline-offset: 4px; }
+.activityButton:active:not(:disabled) { box-shadow: none; }
+.activityButton:disabled { opacity: .5; cursor: not-allowed; box-shadow: none; }
+.activityActions, .activityPagination { display: flex; align-items: center; flex-wrap: wrap; gap: 1rem; margin-top: 1.25rem; }
+.activityMoreFilters > summary { cursor: pointer; padding: .6rem 0; width: fit-content; }
+.activityMoreFilters p, .activityNote { font-size: .85rem; }
+.activityError { color: rgb(153, 66, 66); overflow-wrap: anywhere; }
+.activityResultsHeading { margin: 1.8rem 0 1.2rem; background: white; border-radius: 12px; padding: 1rem; }
+.activityResultsHeading h2 { margin-bottom: .4rem; }
+.activityResultsHeading p { font-size: .85rem; }
+.activityEvent { transition: box-shadow .15s ease; margin-bottom: 1rem; }
+.activityEvent > summary { display: grid; grid-template-columns: minmax(0, 1fr) auto 1rem; align-items: center; gap: .6rem 1rem; cursor: pointer; padding: 1.2rem; border-radius: 20px; list-style: none; }
+.activityEvent > summary::-webkit-details-marker { display: none; }
+.activityEventMain { display: flex; flex-direction: column; gap: .45rem; min-width: 0; overflow-wrap: anywhere; }
+.activityEventMain strong { font-weight: 500; line-height: 1.4; }
+.activityEvent time, .activityEventContext { font-size: .8rem; }
+.activityEventContext { grid-column: 1 / -1; overflow-wrap: anywhere; }
+.activityChevron { transition: transform .15s ease; }
+.activityEvent[open] .activityChevron { transform: rotate(180deg); }
+.activityOutcome { font-size: .75rem; border: 1px solid black; border-radius: 20px; padding: .35rem .6rem; background: #eee; color: black; }
+.activityOutcome--succeeded { background: #57A15E; }
+.activityOutcome--failed, .activityOutcome--rejected { background: rgb(153, 66, 66); color: white; }
+.activityOutcome--skipped { background: #D2A478; }
+.activityEventDetails { border-top: 1px solid black; margin: 0 1.2rem; padding: 1rem 0 1.2rem; }
+.activityReferences { display: grid; gap: .7rem; margin-bottom: 1.2rem; font-size: .85rem; }
+.activityReferences > div { display: grid; grid-template-columns: minmax(100px, 1fr) minmax(0, 2fr); gap: 1rem; }
+.activityReferences dt { color: #555; }
+.activityReferences dd { margin: 0; overflow-wrap: anywhere; white-space: pre-wrap; }
+.activityPagination { justify-content: space-between; }
+.activityNote { background: white; border-radius: 12px; padding: 1rem; margin-top: 1.5rem; }
+@media (max-width: 600px) {
+  .activityFilterGrid { grid-template-columns: 1fr; }
+  .activityPanel { padding: 1.1rem; }
+  .activityEvent > summary { grid-template-columns: minmax(0, 1fr) 1rem; }
+  .activityChevron { grid-column: 2; grid-row: 1; }
+  .activityOutcome { width: fit-content; grid-column: 1; }
+  .activityReferences > div { grid-template-columns: 1fr; gap: .2rem; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .activityPage *, .activityPage *::before, .activityPage *::after { transition: none; }
+}
+
+.activityParticipantSearch { margin: 1.5rem 0; border-top: 1px solid #ddd; padding-top: 1.25rem; }
+.activityParticipantSearch > label { display: block; font-size: .95rem; margin-bottom: .4rem; }
+.activityParticipantSearch > p, .activityParticipantSearch [role="status"] { font-size: .85rem; margin: .5rem 0; }
+.activitySearchControls { display: flex; align-items: stretch; gap: 1rem; margin: 1rem 0; }
+.activitySearchControls input { min-width: 0; flex: 1; min-height: 44px; padding: .7rem .9rem; border: 1px solid black; border-radius: 20px; box-shadow: -4px 4px black; background: white; color: black; font: inherit; transition: box-shadow .15s; }
+.activityAccountResults { display: grid; gap: .8rem; margin: 1rem 0; padding: 0; }
+.activityAccountChoice { display: grid; grid-template-columns: minmax(0,1fr) auto; gap: .35rem 1rem; width: 100%; text-align: left; font: inherit; color: black; background: white; border: 1px solid black; border-radius: 20px; box-shadow: -4px 4px black; padding: .9rem 1rem; cursor: pointer; transition: box-shadow .15s, background-color .15s; }
+.activityAccountChoice strong { font-weight: 500; }
+.activityAccountChoice > :not(.activityAccountChoose) { grid-column: 1; overflow-wrap: anywhere; }
+.activityAccountChoice > span, .activityAccountChoice small { font-size: .85rem; }
+.activityAccountChoose { grid-column: 2; grid-row: 1 / span 3; align-self: center; }
+.activityAccountChoice:hover { background: #f5e9dd; }
+.activitySearchControls input:hover, .activityAccountChoice:hover { box-shadow: -2px 2px black; }
+.activitySearchControls input:focus, .activityAccountChoice:focus, .activityAccountChoice:active { box-shadow: none; }
+.activitySearchControls input:focus-visible, .activityAccountChoice:focus-visible { outline: 2px solid black; outline-offset: 4px; }
+.activitySelectedAccount { display: flex; align-items: center; justify-content: space-between; gap: 1rem; border: 1px solid black; border-radius: 12px; background: #f5e9dd; padding: 1rem; }
+.activitySelectedAccount > div { min-width: 0; overflow-wrap: anywhere; }
+.activitySelectedAccount strong { font-weight: 500; }
+.activitySelectedAccount p { font-size: .85rem; margin-top: .4rem; }
+.activitySelectedAccount button { flex-shrink: 0; }
+@media (max-width: 600px) {
+  .activitySearchControls, .activitySelectedAccount { flex-direction: column; align-items: stretch; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .activitySearchControls input, .activityAccountChoice { transition: none; }
 }

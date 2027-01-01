@@ -749,7 +749,11 @@ async function callLLM(promptConfig) {
 export async function runPromptAIAnalysis({ promptId, templateId }) {
   // Fetch prompt + responses in a generic way
   const [[promptRow]] = await connection.query(
-    'SELECT workshop_prompt_id, prompt_template_id, workshop_prompt_options, workshop_prompt_reference FROM workshop_prompts WHERE workshop_prompt_id = ?',
+    `SELECT wp.workshop_prompt_id, wp.prompt_template_id, wp.workshop_prompt_options,
+            wp.workshop_prompt_reference, wm.workshop_module_status AS moduleStatus
+     FROM workshop_prompts wp
+     JOIN workshop_modules wm ON wm.workshop_module_id = wp.workshop_module_id
+     WHERE wp.workshop_prompt_id = ?`,
     [promptId]
   );
 
@@ -758,10 +762,25 @@ export async function runPromptAIAnalysis({ promptId, templateId }) {
     return;
   }
 
+  if (![4, 6, 8].includes(Number(promptRow.prompt_template_id))) {
+    console.warn('runPromptAIAnalysis: template is not eligible', promptId);
+    return;
+  }
+  if (!['processing', 'completed'].includes(promptRow.moduleStatus)) {
+    console.warn('runPromptAIAnalysis: module is not ready', promptId);
+    return;
+  }
+
   const [responseRows] = await connection.query(
-    'SELECT workshop_response_id, workshop_response_content FROM workshop_responses WHERE workshop_prompt_id = ?',
+    `SELECT workshop_response_id, workshop_response_content
+     FROM workshop_responses
+     WHERE workshop_prompt_id = ? AND workshop_response_acceptance = 1`,
     [promptId]
   );
+  if (responseRows.length === 0) {
+    console.warn('runPromptAIAnalysis: no approved responses', promptId);
+    return;
+  }
 
   const responses = responseRows.map((row) => {
     let parsed;

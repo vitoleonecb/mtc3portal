@@ -1,18 +1,13 @@
-// import { generateEmailDecorations } from './svgAssets.js';
+import { renderEmail } from './emailLayout.js';
 
-export function lastDayToSubmitEmail({ userName, workshopName, moduleName, deadlineDate, appUrl, userId }) {
-  const subject = `[TEST] LAST_DAY_TO_SUBMIT — ${workshopName}`;
-
-  const html = `<!DOCTYPE html>
-<html><head><meta charset="utf-8"/></head>
-<body style="margin:0;padding:20px;font-family:Arial,sans-serif;">
-  <h2>Template: LAST_DAY_TO_SUBMIT</h2>
-  <p><strong>User:</strong> ${userName} (ID ${userId})</p>
-  <p><strong>Workshop:</strong> ${workshopName}</p>
-  <p><strong>Module:</strong> ${moduleName}</p>
-  <p><strong>Deadline:</strong> ${deadlineDate}</p>
-  <p><a href="${appUrl}">Submit now</a></p>
-</body></html>`;
-
-  return { subject, html };
+export function lastDayToSubmitEmail({ workshopName, moduleName, deadlineDate, appUrl, userId }) {
+  return renderEmail({
+    subject: `Last day to submit — ${workshopName}`,
+    preheader: `Finish your responses for ${moduleName}.`,
+    title: 'Workshop response reminder',
+    paragraphs: [`There is still time to finish your responses for ${moduleName} in ${workshopName}.`],
+    details: deadlineDate && deadlineDate !== 'soon' ? [['Deadline', deadlineDate]] : [],
+    action: { label: 'Continue responses', url: appUrl },
+    family: 'workshop', seed: `${userId}:${workshopName}:${moduleName}:reminder`,
+  });
 }

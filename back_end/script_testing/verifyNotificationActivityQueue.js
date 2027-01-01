@@ -1,0 +1,64 @@
+// Explicit disposable MySQL and Redis sockets required. Providers are recording mocks.
+import assert from 'node:assert/strict';
+import { register } from 'node:module';
+import { randomUUID } from 'node:crypto';
+import { readFile } from 'node:fs/promises';
+import mysql from 'mysql2/promise';
+import { state } from './notificationAudit/state.js';
+import { withActivityContext } from '../services/activityContext.js';
+if (!process.env.ACTIVITY_TEST_SOCKET || !process.env.ACTIVITY_TEST_REDIS_SOCKET) throw new Error('Disposable sockets required');
+const database = `activity_journey_${randomUUID().replaceAll('-', '')}`;
+const db = await mysql.createConnection({ socketPath: process.env.ACTIVITY_TEST_SOCKET, user: 'root', multipleStatements: true, timezone: 'Z' });
+process.env.ACTIVITY_TEST_DATABASE = database;
+process.env.DISABLE_NOTIFICATION_JOBS = 'false';
+process.env.ACCESS_TOKEN_SECRET = 'disposable-queue-fixture';
+register('./activityAudit/realQueueLoader.js', import.meta.url);
+let worker, queue, events;
+try {
+  await db.query(`CREATE DATABASE ${database}`); await db.query(`USE ${database}`);
+  await db.query(`CREATE TABLE users (user_id INT PRIMARY KEY, email VARCHAR(255), user_phone VARCHAR(50),
+    first_name VARCHAR(50), user_type VARCHAR(20), notification_settings JSON);
+    INSERT INTO users VALUES (2, 'private@example.invalid', '', 'Fixture', 'user', '{"channel":"none"}');`);
+  await db.query(await readFile(new URL('../migrations/create_activity_events.sql', import.meta.url), 'utf8'));
+  await db.query(await readFile(new URL('../migrations/add_activity_ticket_references.sql', import.meta.url), 'utf8'));
+  const { QueueEvents } = await import('bullmq');
+  events = new QueueEvents('notificationQueue', { connection: { path: process.env.ACTIVITY_TEST_REDIS_SOCKET } });
+  await events.waitUntilReady();
+  queue = (await import('../queues/notificationQueue.js')).default;
+  worker = (await import('../workers/notificationWorker.js')).default;
+  await worker.waitUntilReady();
+  const requestId = randomUUID();
+  const job = await withActivityContext({ requestId }, () => queue.add('confirmEmail', { userId: 2, email: 'private@example.invalid', confirmToken: 'PRIVATE_TOKEN' }));
+  await job.waitUntilFinished(events, 10000);
+  let [history] = await db.query('SELECT * FROM activity_events WHERE job_id = ?', [job.id]);
+  assert.equal(history.filter(e => e.event_type === 'notification.queued').length, 1);
+  assert.equal(history.filter(e => e.event_type === 'notification.provider_accepted').length, 1);
+  assert.ok(history.every(e => e.request_id === requestId));
+  state.failEmail = true;
+  const failedSend = await queue.add('confirmEmail', { userId: 2, email: 'private@example.invalid', confirmToken: 'PRIVATE_TOKEN' });
+  await failedSend.waitUntilFinished(events, 10000);
+  [history] = await db.query('SELECT * FROM activity_events WHERE job_id = ?', [failedSend.id]);
+  assert.equal(history.filter(e => e.event_type === 'notification.failed').length, 1);
+  assert.equal(history.filter(e => e.event_type === 'notification.provider_accepted').length, 0);
+  assert.equal(state.emails.length, 1);
+  process.env.DISABLE_NOTIFICATION_JOBS = 'true';
+  assert.equal(await queue.add('confirmEmail', { userId: 2 }), null);
+  process.env.DISABLE_NOTIFICATION_JOBS = 'false';
+  const stale = await queue.add('guestRegistrationInvite', { userId: 2 });
+  await stale.waitUntilFinished(events, 10000);
+  [history] = await db.query('SELECT * FROM activity_events');
+  assert.ok(history.some(e => e.metadata.reason === 'disabled'));
+  assert.ok(history.some(e => e.metadata.reason === 'state_changed'));
+  assert.ok(!JSON.stringify(history).includes('PRIVATE'));
+  assert.ok(!JSON.stringify(history).includes('private@example'));
+  console.log('PASS: real Redis producer/worker, correlated acceptance, failed provider without false success, disabled enqueue and stale-job skip');
+} finally {
+  await worker?.close();
+  await queue?.close();
+  await events?.close();
+  const { clients } = await import('./activityAudit/realRedis.js');
+  for (const client of clients) client.disconnect();
+  const { pools } = await import('./activityAudit/mysql.js');
+  await Promise.all(pools.map(pool => pool.end()));
+  await db.query(`DROP DATABASE IF EXISTS ${database}`); await db.end();
+}

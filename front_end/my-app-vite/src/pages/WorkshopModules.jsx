@@ -19,6 +19,7 @@ import { TroupeCardFigure, selectTroupeCast } from "../components/TroupeFigure.j
 import { createRng, pickFrom } from "../utils/random.js";
 import { ClockIcon, LocationIcon, LockSVG } from "../Icons.jsx";
 import { LockedTooltip } from "../components/ui/locked-tooltip.jsx";
+import { WorkshopAccessGate } from "../components/WorkshopAccessGate.jsx";
 
 import {
     OpenHeading,
@@ -30,6 +31,10 @@ import {
 import { Heading1, Heading2 } from "../Headings.jsx";
 
 export function WorkshopModules() {
+    return <WorkshopAccessGate><WorkshopModulesContent /></WorkshopAccessGate>;
+}
+
+function WorkshopModulesContent() {
 
     const [modules, setModules] = useState([]);
     const [loading, setLoading] = useState(true);
@@ -42,7 +47,6 @@ export function WorkshopModules() {
     const [moduleCreated, setModuleCreated] = useState(false);
     const [workshopName, setWorkshopName] = useState('Untitled');
     const [workshop, setWorkshop] = useState(null);
-    const [hasMaterials, setHasMaterials] = useState(false);
     const { setModuleStatus } = useContext(ProgressContext);
 
     const { workshopId, moduleId } = useParams();
@@ -65,31 +69,6 @@ export function WorkshopModules() {
     const location = useLocation();
 
     const navigate = useNavigate();
-
-    const handleMaterialsClick = async () => {
-        try {
-            const res = await axios.get(
-                `${import.meta.env.VITE_API_URL}/workshops/${workshopId}/analysis-status`,
-                {
-                    headers: { Authorization: `Bearer ${accessToken}` },
-                }
-            );
-            if (res.data?.allPromptsAnalyzed) {
-                // If materials already exist, go to the read-only viewer;
-                // otherwise drop the admin into the editor to create some.
-                if (hasMaterials) {
-                    navigate(`/workshops/${workshopId}/materials`);
-                } else {
-                    navigate(`/workshops/${workshopId}/materials/edit`);
-                }
-            } else {
-                alert('Finish admin analysis for all prompts before working with workshop materials.');
-            }
-        } catch (error) {
-            console.error('Check analysis-status error', error);
-            alert('Could not verify analysis status for this workshop.');
-        }
-    };
 
     useEffect(() => {
         const fetchRSVPStatus = async () => {
@@ -221,30 +200,6 @@ export function WorkshopModules() {
 	fetchAdminStatus();
     },[userId]);
 
-    // Check whether any materials exist for this workshop so we can
-    // switch the button label between "Create" and "View".
-    useEffect(() => {
-        if (!isAdmin) return;
-
-        const fetchMaterials = async () => {
-            try {
-                const res = await axios.get(
-                    `${import.meta.env.VITE_API_URL}/materials/workshops/${workshopId}`,
-                    {
-                        headers: { Authorization: `Bearer ${accessToken}` },
-                    }
-                );
-                const rows = Array.isArray(res.data) ? res.data : [];
-                setHasMaterials(rows.length > 0);
-            } catch (error) {
-                console.error('Check materials existence error', error);
-                setHasMaterials(false);
-            }
-        };
-
-        fetchMaterials();
-    }, [isAdmin, workshopId, accessToken, moduleCreated]);
-
     // ── Derive whether user has completed all open modules ──
     const allOpenModulesCompleted = useMemo(() => {
         const openModules = modules.filter(m => m.workshop_module_status === 'open');
@@ -277,6 +232,12 @@ export function WorkshopModules() {
     const openModulesExists = modules.some((module) => module.workshop_module_status === 'open');
     const processingModulesExists = modules.some((module) => module.workshop_module_status === 'processing');
     const pendingModulesExists = modules.some((module) => module.workshop_module_status === 'pending');
+    const allModulesCompleted = modules.length > 0 && modules.every(
+        (module) => module.workshop_module_status === 'completed'
+    );
+    const allModulesReadyForMaterials = modules.length > 0 && modules.every(
+        (module) => ['processing', 'completed'].includes(module.workshop_module_status)
+    );
 
     // Random-but-stable-per-mount decoration map. Roughly 1 in 4 modules
     // gets a character on each page load, subject to the three-figure cap.
@@ -433,13 +394,15 @@ export function WorkshopModules() {
                 </LockedTooltip>
             )}
 
-            {isAdmin && (
+            {(allModulesCompleted || (isAdmin && allModulesReadyForMaterials)) && (
                 <div className="logInButtonContainer" style={{ marginTop: 0 }}>
                     <button
                         className="logInButton"
-                        onClick={handleMaterialsClick}
+                        onClick={() => navigate(allModulesCompleted
+                            ? `/workshops/${workshopId}/materials`
+                            : `/workshops/${workshopId}/materials/edit`)}
                     >
-                        {hasMaterials ? 'View Materials' : 'Create Materials'}
+                        {allModulesCompleted ? 'View Materials' : 'Prepare Materials'}
                     </button>
                 </div>
             )}

@@ -96,7 +96,9 @@ The UI follows a **neo-brutalist / cartoon-card** aesthetic:
 - `workshops.js`
   - Core workshop/module/prompt API surface.
   - Routes cover: listing workshops, module lists and statuses, prompts within modules, RSVP creation and status, per-prompt responses (create/read), and admin moderation endpoints.
+  - Response revisions are allowed only for the owner's declined response while its module is open; a successful revision returns that same row to pending. Admin moderation uses explicit `pending`, `approved`, and `declined` states through `PATCH /api/workshops/:responseId/response/acceptance`.
   - Implements the logic to automatically create RSVPs when a user has completed all prompts across all modules in a workshop.
+  - Admins can queue eligible prompt analysis through `POST /api/workshops/:workshopid/modules/:moduleid/prompts/:promptid/ai-analysis` after the module reaches processing/completed and approved responses exist.
 - `productions.js`
   - Similar concepts to workshops but in the "productions" domain (productions, modules, prompts, and responses).
 - `analytics.js` + `services/analyticsService.js`
@@ -117,9 +119,9 @@ The UI follows a **neo-brutalist / cartoon-card** aesthetic:
 - `services/aiAnalysisService.js`
   - OpenAI analysis of accepted prompt responses with structured, fail-soft output handling.
 - `queues/` and `workers/`
-  - `moduleQueue` / `moduleWorker.js`: module lifecycle transitions and downstream notification/analysis jobs.
+  - `moduleQueue` / `moduleWorker.js`: module lifecycle transitions and downstream notification jobs.
   - `notificationQueue` / `notificationWorker.js`: email/SMS jobs and the monthly showcase check.
-  - `aiAnalysisQueue` / `aiAnalysisWorker.js`: asynchronous prompt analysis during processing.
+  - `aiAnalysisQueue` / `aiAnalysisWorker.js`: admin-requested asynchronous prompt analysis for eligible prompts.
 
 Queue connections currently use the default local Redis connection; no Redis host/password environment variables are wired into the queue definitions. Queue files import `ioredis` directly even though it is currently available transitively through BullMQ rather than declared directly in `back_end/package.json`; avoid relying on that detail when changing dependencies.
 
@@ -135,6 +137,7 @@ Backend config is loaded from `.env` (in `back_end/`):
 - `POSTMARK_SERVER_TOKEN`, `POSTMARK_FROM_EMAIL`
 - `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN`, `TWILIO_FROM_NUMBER`
 - `OPENAI_API_KEY`, `OPENAI_MODEL`
+- `DISABLE_NOTIFICATION_JOBS=true` temporarily skips new notification queue jobs in API and worker producers; restart those processes after changing it. Existing Redis jobs remain queued.
 - `DISABLE_APP_LISTEN=true` for scripts that need to import the DB pool or backend modules without starting HTTP
 
 Use `back_end/.env.example` as the canonical backend variable list. Never commit populated `.env` files or secrets.
@@ -190,12 +193,13 @@ Apply the SQL files in `back_end/migrations/` manually to the target database. I
 - `/workshops/:workshopId/modules` → `WorkshopModules` — module list grouped by status.
 - `/workshops/:workshopId/modules/:moduleId/prompts/:promptId` → `WorkshopPromptsPage` — core prompt runner (read, respond, review).
 - `/workshops/:workshopId/modules/:moduleId/prompts/edit` → `WorkshopPromptsEditor` — admin: prompt authoring.
-- `/workshops/:workshopId/materials` → `WorkshopMaterialsViewer` — view workshop materials (scripts, warmups, experiments).
-- `/workshops/:workshopId/materials/edit` → `WorkshopMaterialsEditor` — admin: author workshop materials.
+- `/workshops/:workshopId/materials` → `WorkshopMaterialsViewer` — view workshop materials only after every module completes.
+- `/workshops/:workshopId/materials/edit` → `WorkshopMaterialsEditor` — admin: prepare or edit workshop materials once every module is processing or completed.
 - `/workshops/:workshopId/rsvp/:userId` → `RSVP` — RSVP / edge-state page.
 - `/rsvp/checkin/:token` → `RsvpCheckinPage` — RSVP QR check-in.
 - `/admin/rsvp-scan` → `RsvpScanner` — admin: scan RSVP QR codes.
 - `/admin/cycle` → `CycleConfigPage` — admin: configure module cycle timing.
+- `/admin/activity` → `ActivityPage` — admin-only support history, filters and expandable event details. Navigation visibility checks the backend permission; the API remains the authorization boundary.
 - `/showcases` → `ShowcasesPage` — browse showcases.
 - `/showcases/:showcaseId` → `ShowcaseDetailPage` — showcase detail with ticket options.
 - `/showcases/:showcaseId/ticket` → `TicketPurchasePage` — Stripe-powered ticket purchase.
@@ -205,6 +209,7 @@ Apply the SQL files in `back_end/migrations/` manually to the target database. I
 - `/analytics` → `Analytics` — higher-level analytics views.
 - `/nav` → `NavPage` — full navigation menu.
 - `/documentation` → `DocumentationPage` — app documentation.
+- `/character-studio` → `CharacterStudio` — isolated preview of the animated troupe and original static card figures for design review.
 - `/dropdown` → standalone `DropDown` demo/development route; do not treat it as a primary product route.
 
 ### Template components (`Templates.jsx`)
@@ -263,13 +268,26 @@ The focused preview storage tests use Node's built-in test runner. `src/App.test
 - Queries should continue to use placeholders/parameter arrays for user-controlled values.
 - Some services and workers create their own MySQL pools instead of importing the pool from `app.js`; account for both API and worker processes when changing DB configuration.
 - Responses and several prompt configurations are JSON stored in SQL columns. Preserve backward-compatible normalization when changing their shapes.
+- Apply `back_end/migrations/add_workshop_response_moderation_status.sql` before deploying the Step 4 API/worker changes. Legacy acceptance `0` rows become pending because old data cannot distinguish unreviewed from declined. The acceptance flag remains synchronized with moderation state for approved-only readers.
+
+## Activity history
+
+- Follow `docs/MVP_LOGGING_PLAN.md`: backend history first, UI later. Event coverage includes registered response submissions/revisions, admin moderation, guest saves/upgrades, workshop RSVP actions, notification outcomes, ordinary registration/login/email verification, module lifecycle and ticket creation/claim/status changes. The first admin UI is implemented; charts remain deferred.
+- Apply `back_end/migrations/create_activity_events.sql`, then `back_end/migrations/add_activity_ticket_references.sql` before deploying current API/workers. Response, moderation, guest, RSVP, registration/verification, module and ticket mutations commit atomically with history; missing schema prevents them from saving. Login, payment-rejection and notification observations use bounded best-effort history and never trigger provider retries. Paid-ticket webhook database failures return 500 for retry.
+- `back_end/activity.js` exposes admin-only `GET /api/admin/activity` and `GET /api/admin/activity/:eventId`; the central `activity.read` check is in `services/activityService.js`. `GET /api/admin/activity/accounts?q=...` uses the same permission and returns up to 10 live account matches by email/username prefix; keep it before `/:eventId` and never add search text/contact details to history.
+- `services/notificationActivity.js` carries request/job correlation through optional `_activity.requestId` payloads and records allowlisted delivery/skip/failure metadata. Provider acceptance is not delivery. Legacy jobs without request context remain supported.
+- `services/accountActivityService.js`, `moduleActivityService.js` and `ticketActivityService.js` own the new transactional changes. Scheduled module transitions also complete the matching cycle job atomically; stale/repeated jobs do not regress phase. Ticket notices enqueue after commit only for new tickets; there is no durable outbox.
+- `services/responseActivityService.js` owns response/moderation transactions. Never log answer content, proof-bearing URLs, or arbitrary request/job payloads.
+- Run `npm run activity:prune` from `back_end/` daily via the host scheduler. It removes records older than 90 days in bounded batches; exit code 2 means the batch cap was reached. Scheduling and process-log rotation are deployment tasks.
+- Disposable database verification: set `ACTIVITY_TEST_SOCKET` to an isolated MySQL socket and run `node script_testing/verifyActivityMysql.js`. It never reads `.env` and creates/drops only its own uniquely named fixture database. `verifyFinalActivityMysql.js` exercises account/module/ticket HTTP paths with mocked providers. `verifyLifecycleActivityQueue.js` additionally requires `ACTIVITY_TEST_REDIS_SOCKET` pointing to fresh isolated Redis; it verifies real worker rollback/retry without sending notifications. `node script_testing/verifyLocalActivity.js` instead checks the configured local `mtc3_dev` schema with temporary fixtures, current API/worker handlers and mocked Stripe/email/SMS/queue transport; it cleans up only its own fixtures and history. Never run it against production.
 
 ## Async jobs and lifecycle cautions
 
 - Starting the API does not start workers. Features that enqueue jobs can appear successful while work remains unprocessed if the appropriate worker is not running.
 - Module lifecycle is `pending → open → processing → completed`. The scheduler persists BullMQ job IDs in cycle tables so cancellation/replacement logic must keep Redis and MySQL records consistent.
-- Moving a module to `processing` enqueues per-prompt AI analysis. Moving modules through lifecycle stages can also enqueue notifications and materials-ready work.
+- Moving a module to `processing` locks response submission but does not enqueue AI analysis. An admin explicitly requests AI analysis for an eligible prompt after approval. Module transitions can also enqueue notifications and materials-ready work.
 - The notification worker owns a repeatable monthly showcase check in addition to one-off delivery jobs.
+- A changed transition to declined enqueues one `responseDeclined` notification job. The worker checks current response/module state before sending and links to editing only while the module remains open. Keep the worker stopped or notification jobs disabled during local moderation tests unless delivery is intentionally under test.
 - Keep BullMQ job payloads backward compatible when API producers and workers may be deployed separately.
 
 ## External integration cautions
@@ -302,7 +320,7 @@ Backend changes, run from `back_end/`:
 - If queue behavior changed, run the affected worker with Redis available and inspect both producer and consumer logs.
 - If schema behavior changed, add/review a migration and verify affected SQL against a disposable database when available.
 
-There is no configured automated test suite. Do not claim tests passed when only lint/build or manual checks were run. If required infrastructure or credentials are unavailable, report exactly which validation was skipped.
+Run the focused backend and frontend `npm test` suites where relevant. Do not claim tests passed when only lint/build or manual checks were run. If required infrastructure or credentials are unavailable, report exactly which validation was skipped.
 
 ---
 
@@ -312,9 +330,9 @@ There is no configured automated test suite. Do not claim tests passed when only
 
 - **Join a workshop** — browse available workshops, enter an open module, and work through prompts one at a time.
 - **Respond to prompts** — interact with various template types (multiple choice, checklist, short response, drag-and-drop, rating, notation, dropdown). Responses are saved to the backend per-prompt.
-- **Track progress** — see module-level and prompt-level progress bars. When all prompts in a module are complete, the system automatically advances module status and checks for workshop-level completion.
+- **Track progress** — see module-level and prompt-level progress bars. Answering prompts advances participant progress and checks for workshop-level RSVP eligibility; module lifecycle changes follow the configured cycle or admin action.
 - **Earn an RSVP** — completing all modules in a workshop unlocks an RSVP. The RSVP page shows event details, attendee list, and a QR code for check-in.
-- **Guest workshop journey** — a visitor may save partial current-workshop responses by email and receives a reminder to finish. Completing all required prompts creates one unconfirmed guest RSVP; the earned notice directs them to create an account. Upgrading the same user record preserves the RSVP; the participant must verify email before accessing or self-confirming it. Admin check-in may scan an unconfirmed RSVP.
+- **Guest workshop journey** — a visitor may save partial current-workshop responses by email and receives a reminder to finish. Completing all required prompts creates one unconfirmed guest RSVP; the earned notice directs them to create an account. Fresh email-delivered guest proof verifies the unchanged email during an atomic guest-to-user upgrade, preserving responses/RSVP without a second confirmation email. Legacy guest tokens lacking `emailOwnershipProof` require a fresh email for registration. Never deliver these proof-bearing guest URLs through SMS. Ordinary registration still requires confirmation. Admin check-in may scan an unconfirmed RSVP.
 - **View community responses** — after responding to a prompt (or after RSVP), see aggregated analytics and individual peer responses via `ResponseProcessor`.
 - **Browse and attend showcases** — view upcoming showcases, purchase tickets (Stripe), and view tickets with QR codes.
 - **Manage profile** — update account info, avatar, and notification preferences from the settings page.
@@ -323,9 +341,9 @@ There is no configured automated test suite. Do not claim tests passed when only
 
 - **Create workshops** — use the multi-step wizard on `WorkshopCreateForm` to define workshop name, description, date, location, and modules.
 - **Author prompts** — use the prompts editor to add prompts to a pending module. Saving prompts transitions the module to `open`.
-- **Author materials** — use the materials editor to create scripts (with scenes, characters, dialogue), warmups, and experiments for a workshop.
+- **Author materials** — after every module reaches processing, use the materials editor to create or edit scripts (with scenes, characters, dialogue), warmups, and experiments for a workshop. Participants gain access after every module completes.
 - **Configure module cycles** — set timing for automatic module status transitions via `CycleConfigPage`.
-- **Moderate responses** — accept or decline individual user responses from the `ProcessorCard` UI. Only accepted responses are included in analytics.
+- **Moderate responses** — use the single `ProcessorCard` state control to mark responses pending, approved, or declined. Only approved responses are included in community views, analytics, and AI analysis.
 - **Review workshop responses** — use `WorkshopReviewPanel` to browse all responses by module and prompt, with admin analysis and AI analysis sections.
 - **Scan RSVPs** — use the QR scanner (`RsvpScanner`) to check in attendees at events.
 
@@ -346,21 +364,21 @@ There is no configured automated test suite. Do not claim tests passed when only
 9. Clicks next → advances to the next prompt. Progress bar updates.
 10. After the last prompt, the page checks workshop-level progress. If all modules are complete, an RSVP is created and the user is navigated to the RSVP page.
 
-### 2. Admin creates a workshop and publishes prompts
+### 2. Admin creates a workshop and prepares prompts
 
 1. Admin logs in → navigates to `/workshops/create`.
 2. Steps through the creation wizard: workshop name, description, date (calendar picker), location, and defines modules (name + description for each).
 3. Submits → backend creates the workshop + modules (all in `pending` status).
 4. Admin navigates to the workshop's module list → clicks a pending module → enters the prompts editor (`WorkshopPromptsEditor`).
 5. Adds prompts (selects template type, fills in questions/options/config for each).
-6. Clicks submit → prompts are POSTed to the backend → module status updated to `open`.
-7. Participants can now see and enter the module.
+6. Clicks submit → prompts are POSTed to the backend while the module remains `pending`.
+7. The module opens at the configured cycle time or through an admin status action; eligible participants can then respond.
 
 ### 3. Module lifecycle (status transitions)
 
-1. **Pending** — module exists but has no prompts. Only admins can access it (to author prompts).
+1. **Pending** — module may have authored prompts, but is not open for participant responses. Admins may author prompts.
 2. **Open** — prompts are published. Participants can enter and respond.
-3. **Processing** — transitional state (triggered by BullMQ worker or admin action). Participants who already started can finish, but new responses may be limited.
+3. **Processing** — submissions and revisions are locked immediately. Participants may review prompts and existing answers, while admins moderate and analyze responses.
 4. **Completed** — all expected work is done. Responses are locked; analytics and community views are available.
 
 Status transitions can happen automatically via the BullMQ worker (`moduleWorker.js`) or through admin-configured cycle timing (`CycleConfigPage`).
@@ -384,7 +402,7 @@ Status transitions can happen automatically via the BullMQ worker (`moduleWorker
 
 1. Admin navigates to a completed module's prompt page → sees their own response plus a `WorkshopReviewPanel`.
 2. Selects a module and prompt from dropdowns → individual responses appear as `ProcessorCard`s in a horizontal scroller.
-3. For each response, admin can accept ✓ or decline ✗.
+3. For each response, admin uses one control showing pending, approved, or declined and may intentionally change that state.
 4. `ResponseProcessor` renders aggregate charts (bar charts, line charts) using only accepted responses.
 5. Admin can also write analysis notes in the `AdminAnalysisTextarea`. AI-generated analysis (word bubbles, summary sections) may appear in `AiAnalysisContainer`.
 
@@ -394,6 +412,6 @@ Status transitions can happen automatically via the BullMQ worker (`moduleWorker
 
 - **Authentication** — login returns a JWT stored as `localStorage.accessToken`. All API calls attach it as `Authorization: Bearer`. Backend middleware (`authenticateToken` / `authenticateTokenAdmin`) populates `req.user`.
 - **Workshops → Modules → Prompts → Responses** — the core data hierarchy. Each prompt has a `prompt_template_id` determining its renderer. Responses are JSON stored in `workshop_responses.workshop_response_content`.
-- **Analytics and moderation** — accepted responses (`workshop_response_acceptance = 1`) are aggregated by `analyticsService.js` and exposed via `/api/analytics/*`. `ResponseProcessor` renders charts; `ProcessorCard` renders individual responses with moderation controls.
+- **Analytics and moderation** — response rows have explicit `moderation_status`; `workshop_response_acceptance = 1` stays synchronized for approved-only aggregation by `analyticsService.js` and AI analysis. `ResponseProcessor` renders charts; `ProcessorCard` renders individual responses with one moderation state control.
 - **Showcases** — a separate event/ticketing flow using Stripe for payments, with QR-based tickets.
 - **Materials** — scripts, warmups, and experiments that admins author per-workshop, viewable by participants and exportable to PDF.

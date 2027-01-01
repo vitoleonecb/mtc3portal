@@ -1,9 +1,26 @@
-export async function ensureWorkshopRsvpForCompletedPrompts({
+import { recordActivity } from './activityService.js';
+import { activityTransaction } from './activityTransaction.js';
+
+export async function ensureWorkshopRsvpForCompletedPrompts(options) {
+  const result = options.inTransaction
+    ? await earnRsvp(options)
+    : await activityTransaction(options.connection, db => earnRsvp({ ...options, connection: db }));
+  // Never queue inside the guest-save transaction. Its caller sends the guest notice after commit.
+  if (result.created && options.notifyOnCreate !== false && !options.inTransaction) {
+    try {
+      await options.notificationQueue.add('workshopRsvpUnconfirmed', {
+        userId: Number(options.userId), workshopId: Number(options.workshopId),
+      });
+    } catch { console.error('[rsvp] notification enqueue failed'); }
+  }
+  return result;
+}
+
+async function earnRsvp({
   connection,
-  notificationQueue,
   userId,
   workshopId,
-  notifyOnCreate = true,
+  requestId,
 }) {
   const normalizedWorkshopId = Number(workshopId);
   const normalizedUserId = Number(userId);
@@ -11,6 +28,9 @@ export async function ensureWorkshopRsvpForCompletedPrompts({
   if (!normalizedWorkshopId || !normalizedUserId) {
     return { eligible: false, created: false, reason: 'missing_user_or_workshop' };
   }
+
+  // Serialize earning for one participant; also coordinate with guest upgrades/saves.
+  await connection.query('SELECT user_id FROM users WHERE user_id = ? FOR UPDATE', [normalizedUserId]);
 
   const [[{ moduleCount, emptyModuleCount }]] = await connection.query(
     `SELECT COUNT(DISTINCT wm.workshop_module_id) AS moduleCount,
@@ -84,17 +104,8 @@ export async function ensureWorkshopRsvpForCompletedPrompts({
     throw error;
   }
 
-  if (notifyOnCreate) {
-    try {
-      await notificationQueue.add('workshopRsvpUnconfirmed', {
-        userId: normalizedUserId,
-        workshopId: normalizedWorkshopId,
-      });
-      console.log(`[queue] enqueued: queue=notification, jobName=workshopRsvpUnconfirmed, userId=${normalizedUserId}, workshopId=${normalizedWorkshopId}`);
-    } catch (notifErr) {
-      console.error('Failed to enqueue workshopRsvpUnconfirmed:', notifErr.message);
-    }
-  }
+  await recordActivity(connection, { eventType: 'rsvp.earned', actorKind: 'system',
+    userId: normalizedUserId, workshopId: normalizedWorkshopId, requestId, metadata: {} });
 
   return {
     eligible: true,
@@ -102,4 +113,30 @@ export async function ensureWorkshopRsvpForCompletedPrompts({
     requiredPromptCount: required,
     completedPromptCount: completed,
   };
+}
+
+export async function updateWorkshopRsvp(pool, { userId, workshopId, action, actorUserId, actorKind, requestId }) {
+  if (!['confirm', 'unconfirm', 'checkin'].includes(action)) throw new Error('Invalid RSVP action');
+  return activityTransaction(pool, async db => {
+    const [[row]] = await db.query(`SELECT rsvp_confirmation_status, checked_in FROM workshop_rsvps
+      WHERE user_id = ? AND workshop_id = ? FOR UPDATE`, [userId, workshopId]);
+    if (!row) return { found: false, changed: false };
+    let changed = false;
+    if (action === 'checkin') {
+      changed = !row.checked_in;
+      if (changed) await db.query(`UPDATE workshop_rsvps SET checked_in = 1, checked_in_at = UTC_TIMESTAMP()
+        WHERE user_id = ? AND workshop_id = ?`, [userId, workshopId]);
+    } else {
+      if (action === 'confirm' && row.rsvp_confirmation_status !== 'confirmed') {
+        await db.query(`UPDATE workshop_rsvps SET rsvp_confirmation_status = 'confirmed' WHERE user_id = ? AND workshop_id = ?`, [userId, workshopId]);
+      } else if (action === 'unconfirm') {
+        await db.query(`UPDATE workshop_rsvps SET rsvp_confirmation_status = DEFAULT WHERE user_id = ? AND workshop_id = ?`, [userId, workshopId]);
+      }
+      const [[updated]] = await db.query(`SELECT rsvp_confirmation_status FROM workshop_rsvps WHERE user_id = ? AND workshop_id = ?`, [userId, workshopId]);
+      changed = updated.rsvp_confirmation_status !== row.rsvp_confirmation_status;
+    }
+    if (changed) await recordActivity(db, { eventType: { confirm: 'rsvp.confirmed', unconfirm: 'rsvp.unconfirmed', checkin: 'rsvp.checked_in' }[action],
+      actorKind, actorUserId, userId, workshopId, requestId, metadata: {} });
+    return { found: true, changed };
+  });
 }

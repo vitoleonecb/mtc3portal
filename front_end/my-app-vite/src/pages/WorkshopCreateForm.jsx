@@ -20,7 +20,7 @@ export function WorkshopCreateForm() {
         { key: 'workshopDescription', label: 'What are we doing?' },
         { key: 'workshopDate', label: 'When?' },
         { key: 'workshopLocation', label: 'Where?' },
-        { key: 'workshopPublic', label: 'Is it happening in public?' }
+        { key: 'workshopPublic', label: 'Is it happening outdoors in public?' }
     ];
 
     const [stepIndex, setStepIndex] = useState(0);

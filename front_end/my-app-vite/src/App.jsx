@@ -34,10 +34,14 @@ const TicketPurchasePage = lazyNamed(() => import('./pages/TicketPurchasePage'),
 const RSVP = lazyNamed(() => import('./EdgePages'), 'RSVP');
 const RsvpCheckinPage = lazyNamed(() => import('./pages/RsvpCheckinPage.jsx'), 'RsvpCheckinPage');
 const RsvpScanner = lazyNamed(() => import('./pages/RsvpScanner.jsx'), 'RsvpScanner');
+const CharacterStudio = lazyNamed(() => import('./pages/CharacterStudio.jsx'), 'CharacterStudio');
+const ActivityPage = lazyNamed(() => import('./pages/ActivityPage.jsx'), 'ActivityPage');
 
 function App() {
   const router = createBrowserRouter(
     createRoutesFromElements(
+      <>
+      <Route path="/character-studio" element={<CharacterStudio />} />
       <Route path="/" element={<Root />}>
         <Route path="workshops/:workshopId/modules" element={ <WorkshopModules /> } />
         <Route path="workshops/:workshopId/modules/:moduleId/prompts/:promptId" element={ <WorkshopPromptsPage /> } />
@@ -52,6 +56,7 @@ function App() {
         <Route path="rsvp/checkin/:token" element={ <RsvpCheckinPage /> } />
         <Route path="admin/rsvp-scan" element={ <RsvpScanner /> } />
         <Route path="admin/cycle" element={ <CycleConfigPage /> } />
+        <Route path="admin/activity" element={ <ActivityPage /> } />
         <Route path="showcases/:showcaseId/ticket" element={ <TicketPurchasePage /> } />
         <Route path="showcases/:showcaseId/ticket/view" element={ <ShowcaseTicketViewPage /> } />
         <Route path="showcases/:showcaseId" element={ <ShowcaseDetailPage /> } />
@@ -65,6 +70,7 @@ function App() {
         <Route path="documentation" element={ <DocumentationPage /> } />
         <Route path="dropdown" element={ <DropDown options={['drag and drop','multiple choice','checkbox','annotation']} /> } />
       </Route>
+      </>
   ));
 
   return (

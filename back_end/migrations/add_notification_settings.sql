@@ -21,7 +21,7 @@ ALTER TABLE users
 -- 3. Monthly showcase notification tracking
 CREATE TABLE IF NOT EXISTS monthly_showcase_notifications (
   id INT AUTO_INCREMENT PRIMARY KEY,
-  year_month CHAR(7) NOT NULL UNIQUE,       -- e.g. '2026-03'
+  `year_month` CHAR(7) NOT NULL UNIQUE,       -- e.g. '2026-03'
   status ENUM('pending','sent') NOT NULL DEFAULT 'pending',
   showcase_id INT DEFAULT NULL,
   sent_at TIMESTAMP NULL,

@@ -1,3 +1,7 @@
+import { bestEffortActivityRecord } from './services/activityRecorder.js';
+import { verifyAccountEmail } from './services/accountActivityService.js';
+import { recordActivity } from './services/activityService.js';
+import { activityTransaction } from './services/activityTransaction.js';
 import express from 'express';
 import jwt from 'jsonwebtoken';
 import bcrypt from 'bcrypt';
@@ -71,7 +75,8 @@ usersRouter.post("/login", async (req, res) => {
     try {
         const { email, password } = req.body;
     
-        if (!email || !password) {
+        if (typeof email !== 'string' || typeof password !== 'string' || !email || !password) {
+            await bestEffortActivityRecord({ eventType: 'auth.login_failed', actorKind: 'anonymous', requestId: req.requestId, metadata: { reason: 'invalid_request' } });
             return res.status(400).json({ message: "Email/username and password are required." });
         }
     
@@ -82,14 +87,14 @@ usersRouter.post("/login", async (req, res) => {
         );
     
         if (!user) {
-            console.log(`[auth] login failed: identifier=${email}, reason=user_not_found`);
+            await bestEffortActivityRecord({ eventType: 'auth.login_failed', actorKind: 'anonymous', requestId: req.requestId, metadata: { reason: 'invalid_credentials' } });
             return res.status(401).json({ message: "Invalid email/username or password." });
         }
     
         // 2️⃣ Compare passwords using bcrypt
         const passwordMatch = await bcrypt.compare(password, user.user_password);
         if (!passwordMatch) {
-            console.log(`[auth] login failed: userId=${user.user_id}, email=${user.email}, reason=invalid_password`);
+            await bestEffortActivityRecord({ eventType: 'auth.login_failed', actorKind: 'anonymous', userId: user.user_id, requestId: req.requestId, metadata: { reason: 'invalid_credentials' } });
             return res.status(401).json({ message: "Invalid email/username or password." });
         }
     
@@ -126,7 +131,7 @@ usersRouter.post("/login", async (req, res) => {
             expiresIn: "1h"
         });
     
-        console.log(`[auth] login success: userId=${user.user_id}, email=${user.email}, isAdmin=${isAdmin}, tokenIssued=true`);
+        await bestEffortActivityRecord({ eventType: 'auth.login_succeeded', actorKind: isAdmin ? 'admin' : user.user_type === 'guest' ? 'guest' : 'user', actorUserId: user.user_id, userId: user.user_id, requestId: req.requestId, metadata: { method: 'password' } });
 
         // 7️⃣ Send response (including avatar_config for convenience)
         res.status(200).json({
@@ -144,31 +149,29 @@ usersRouter.post("/login", async (req, res) => {
             }
         });
     } catch (error) {
-        console.error("Login error:", error);
-        res.status(500).json({ message: `Internal Server Error: ${error.message}` });
+        await bestEffortActivityRecord({ eventType: 'auth.login_failed', actorKind: 'anonymous', requestId: req.requestId, metadata: { reason: 'internal_error' } });
+        console.error('[auth] login error', { requestId: req.requestId });
+        res.status(500).json({ message: 'Unable to log in', requestId: req.requestId });
     }
     });
 
 // ── Confirm email via token (must be before /:id catch-all) ────
 usersRouter.get('/confirm-email', async (req, res) => {
+    let decoded;
     try {
-        const { token } = req.query;
-        if (!token) return res.status(400).json({ error: 'Token required' });
-
-        const decoded = jwt.verify(token, process.env.ACCESS_TOKEN_SECRET);
-        if (decoded.type !== 'email_confirm') {
+        if (typeof req.query.token !== 'string') return res.status(400).json({ error: 'Token required' });
+        decoded = jwt.verify(req.query.token, process.env.ACCESS_TOKEN_SECRET);
+        if (decoded.type !== 'email_confirm' || !Number.isSafeInteger(Number(decoded.user_id)) || Number(decoded.user_id) <= 0) {
             return res.status(400).json({ error: 'Invalid token type' });
         }
-
-        await connection.execute(
-            'UPDATE users SET email_verified = TRUE WHERE user_id = ?',
-            [decoded.user_id]
-        );
-
-        console.log(`[auth] email confirmed: userId=${decoded.user_id}`);
+    } catch { return res.status(400).json({ error: 'Invalid or expired token' }); }
+    try {
+        const result = await verifyAccountEmail(connection, { userId: decoded.user_id, requestId: req.requestId });
+        if (!result.found) return res.status(404).json({ error: 'Account not found' });
         return res.status(200).json({ ok: true, message: 'Email confirmed' });
-    } catch (error) {
-        return res.status(400).json({ error: `Invalid or expired token: ${error.message}` });
+    } catch {
+        console.error('[auth] email verification failed', { requestId: req.requestId });
+        return res.status(500).json({ error: 'Unable to confirm email', requestId: req.requestId });
     }
 });
 
@@ -250,6 +253,9 @@ usersRouter.post('/registration', async (req, res, next) => {
             if (!guestIdentity || guestIdentity.userId !== Number(emailRows[0].user_id)) {
                 return res.status(403).json({ message: 'Use the account link sent to your email to continue registration.' });
             }
+            if (guestIdentity.emailOwnershipProof !== true) {
+                return res.status(403).json({ message: 'Request a fresh account link by email to finish creating your account.' });
+            }
             // Make sure the chosen username isn't already taken by someone else
             if (userNameRows.length > 0 && userNameRows[0].user_id !== emailRows[0].user_id) {
                 return res.status(400).send('username already exists');
@@ -258,33 +264,46 @@ usersRouter.post('/registration', async (req, res, next) => {
             const guestUserId = emailRows[0].user_id;
             const hashedPassword = await bcrypt.hash(user_password, SALT_ROUNDS);
 
-            await connection.query(
-                `UPDATE users SET username = ?, first_name = ?, last_name = ?,
-                 user_password = ?, user_type = 'user', email_verified = FALSE,
-                 user_phone = ?, avatar_config = ?, notification_settings = ?
-                 WHERE user_id = ?`,
-                [
-                    username,
-                    first_name,
-                    last_name,
-                    hashedPassword,
-                    user_phone,
-                    avatar_config ? JSON.stringify(avatar_config) : null,
-                    notification_settings ? JSON.stringify(notification_settings) : null,
-                    guestUserId,
-                ]
-            );
+            const upgradeResult = await activityTransaction(connection, async db => {
+                const [[prior]] = await db.query('SELECT email_verified FROM users WHERE user_id = ? FOR UPDATE', [guestUserId]);
+                const [result] = await db.query(
+                    `UPDATE users SET username = ?, first_name = ?, last_name = ?,
+                     user_password = ?, user_type = 'user', email_verified = TRUE,
+                     user_phone = ?, avatar_config = ?, notification_settings = ?
+                     WHERE user_id = ? AND user_type = 'guest' AND email = ?`,
+                    [
+                        username,
+                        first_name,
+                        last_name,
+                        hashedPassword,
+                        user_phone,
+                        avatar_config ? JSON.stringify(avatar_config) : null,
+                        notification_settings ? JSON.stringify(notification_settings) : null,
+                        guestUserId,
+                        guestIdentity.email,
+                    ]
+                );
 
-            // Enqueue email confirmation
-            try {
-                await enqueueEmailConfirmation({ notificationQueue, userId: guestUserId, email, secret: process.env.ACCESS_TOKEN_SECRET });
-                console.log(`[queue] enqueued: queue=notification, jobName=confirmEmail, userId=${guestUserId}`);
-            } catch (notifErr) {
-                console.error('Failed to enqueue confirmEmail:', notifErr.message);
+                if (result.affectedRows === 1) await recordActivity(db, {
+                    eventType: 'guest.upgraded', actorKind: 'guest', actorUserId: guestUserId,
+                    userId: guestUserId, workshopId: guestIdentity.workshopId, requestId: req.requestId, metadata: {},
+                });
+                if (result.affectedRows === 1 && !prior?.email_verified) await recordActivity(db, {
+                    eventType: 'account.email_verified', actorKind: 'guest', actorUserId: guestUserId,
+                    userId: guestUserId, requestId: req.requestId, metadata: { method: 'guest_proof' },
+                });
+                return result;
+            });
+
+            // The email-delivered guest link proves ownership of this unchanged
+            // address. The atomic guest transition consumes registration authority
+            // for every old guest link without allowing a concurrent overwrite.
+            if (upgradeResult.affectedRows !== 1) {
+                return res.status(409).json({ message: 'This guest account has already been created. Please log in.' });
             }
 
-            console.log(`[user] registration: path=guest_upgrade, userId=${guestUserId}, email=${email}, username=${username}`);
-            return res.status(201).send({ insertId: guestUserId, affectedRows: 1 });
+            console.log(`[user] registration: path=guest_upgrade, userId=${guestUserId}`);
+            return res.status(201).send({ insertId: guestUserId, affectedRows: 1, emailVerified: true });
         }
 
         // --- Standard registration (no guest to upgrade) ---
@@ -295,20 +314,26 @@ usersRouter.post('/registration', async (req, res, next) => {
         // Hash the password before storing
         const hashedPassword = await bcrypt.hash(user_password, SALT_ROUNDS);
         
-        const [response] = await connection.query(
-            'INSERT INTO users (username, email, first_name, last_name, user_password, user_type, user_phone, avatar_config, notification_settings) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
-            [
-                username,
-                email,
-                first_name,
-                last_name,
-                hashedPassword,
-                'user',
-                user_phone,
-                avatar_config ? JSON.stringify(avatar_config) : null,
-                notification_settings ? JSON.stringify(notification_settings) : null,
-            ]
-        );
+        const response = await activityTransaction(connection, async db => {
+            const [result] = await db.query(
+                'INSERT INTO users (username, email, first_name, last_name, user_password, user_type, user_phone, avatar_config, notification_settings) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
+                [
+                    username,
+                    email,
+                    first_name,
+                    last_name,
+                    hashedPassword,
+                    'user',
+                    user_phone,
+                    avatar_config ? JSON.stringify(avatar_config) : null,
+                    notification_settings ? JSON.stringify(notification_settings) : null,
+                ]
+            );
+
+            await recordActivity(db, { eventType: 'account.created', actorKind: 'user', actorUserId: result.insertId,
+                userId: result.insertId, requestId: req.requestId, metadata: {} });
+            return result;
+        });
 
         // Enqueue email confirmation notification
         try {
@@ -319,11 +344,11 @@ usersRouter.post('/registration', async (req, res, next) => {
             console.error('Failed to enqueue confirmEmail:', notifErr.message);
         }
 
-        console.log(`[user] registration: path=new, userId=${response.insertId}, email=${email}, username=${username}`);
+        console.log(`[user] registration: path=new, userId=${response.insertId}`);
         res.status(201).send(response);
     } catch (error) {
-        console.error(`[error] POST /registration:`, error.message);
-        res.status(500).send(`Internal Server Error: ${error}`);
+        console.error('[registration] failed', { requestId: req.requestId });
+        res.status(500).json({ error: 'Unable to create account', requestId: req.requestId });
     }
 });
 
@@ -466,6 +491,7 @@ usersRouter.post('/reset-password', async (req, res) => {
             accessToken = jwt.sign(payload, process.env.ACCESS_TOKEN_SECRET, {
                 expiresIn: '1h',
             });
+            await bestEffortActivityRecord({ eventType: 'auth.login_succeeded', actorKind: user.user_type === 'admin' ? 'admin' : 'user', actorUserId: user.user_id, userId: user.user_id, requestId: req.requestId, metadata: { method: 'password_reset' } });
         }
 
         console.log(`[auth] reset-password: userId=${decoded.user_id}, passwordUpdated=true, tokenIssued=${!!accessToken}`);

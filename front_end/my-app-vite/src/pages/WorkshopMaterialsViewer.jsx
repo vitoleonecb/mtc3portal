@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from "react";
-import { useParams } from "react-router-dom";
+import { Link, useParams } from "react-router-dom";
 import axios from "axios";
 import { PDFDownloadLink } from "@react-pdf/renderer";
 
@@ -339,14 +339,22 @@ export function WorkshopMaterialsViewer() {
   const [materials, setMaterials] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+  const [errorStatus, setErrorStatus] = useState(null);
+  const [loadedFor, setLoadedFor] = useState(null);
   const [workshopName, setWorkshopName] = useState("");
 
   const accessToken = localStorage.getItem("accessToken");
+  const requestKey = `${workshopId}:${accessToken || ""}`;
 
   useEffect(() => {
+    const controller = new AbortController();
     const fetchMaterials = async () => {
       setLoading(true);
       setError("");
+      setErrorStatus(null);
+      setLoadedFor(null);
+      setMaterials([]);
+      setWorkshopName("");
       try {
         const [materialsRes, workshopRes] = await Promise.all([
           axios.get(
@@ -355,6 +363,7 @@ export function WorkshopMaterialsViewer() {
               headers: {
                 Authorization: `Bearer ${accessToken}`,
               },
+              signal: controller.signal,
             }
           ),
           axios.get(
@@ -364,9 +373,11 @@ export function WorkshopMaterialsViewer() {
                 "Content-Type": "application/json",
                 Authorization: `Bearer ${accessToken}`,
               },
+              signal: controller.signal,
             }
           ),
         ]);
+        if (controller.signal.aborted) return;
 
         const rows = Array.isArray(materialsRes.data) ? materialsRes.data : [];
 
@@ -388,18 +399,32 @@ export function WorkshopMaterialsViewer() {
           ? workshopRes.data[0]
           : null;
         setWorkshopName(workshopRow?.workshop_name || "");
+        setLoadedFor(requestKey);
       } catch (err) {
+        if (controller.signal.aborted) return;
         console.error("WorkshopMaterialsViewer error", err);
-        setError("Could not load materials.");
+        setMaterials([]);
+        setWorkshopName("");
+        const status = err?.response?.status;
+        const apiError = err?.response?.data?.error;
+        setErrorStatus(status);
+        setError(status === 403 && typeof apiError === "string" && apiError.includes("Materials are being prepared")
+          ? "Materials are being prepared, check back shortly."
+          : status === 401
+          ? "Log in to view workshop materials."
+          : typeof apiError === "string" ? apiError : "Could not load materials.");
+        setLoadedFor(requestKey);
       } finally {
-        setLoading(false);
+        if (!controller.signal.aborted) setLoading(false);
       }
     };
 
     fetchMaterials();
-  }, [workshopId, accessToken]);
+    return () => controller.abort();
+  }, [workshopId, accessToken, requestKey]);
 
-  const hasAny = materials.length > 0;
+  const showingLoading = loading || loadedFor !== requestKey;
+  const hasAny = loadedFor === requestKey && materials.length > 0;
 
   return (
     <div>
@@ -412,7 +437,7 @@ export function WorkshopMaterialsViewer() {
       />
 
       {/* PDF Download Button */}
-      {!loading && hasAny && (
+      {!showingLoading && !error && hasAny && (
         <div className="logInButtonContainer" style={{ marginBottom: 24 }}>
           <PDFDownloadLink
             document={
@@ -433,10 +458,18 @@ export function WorkshopMaterialsViewer() {
         </div>
       )}
 
-      {loading && <div>Loading materials…</div>}
-      {error && <div>{error}</div>}
+      {showingLoading && <div>Loading materials…</div>}
+      {!showingLoading && error && (
+        <section className="workshopAccessGate" aria-label="Workshop materials status">
+          {!(errorStatus === 403 && error === "Materials are being prepared, check back shortly.") && (
+            <h2 id="materialsAccessTitle">Materials unavailable</h2>
+          )}
+          <p role="alert">{error}</p>
+          <Link className="workshopAccessGateButton" to={`/workshops/${workshopId}/modules`}>Back to workshop</Link>
+        </section>
+      )}
 
-      {!loading && hasAny && (
+      {!showingLoading && !error && hasAny && (
         <div>
           {materials.map((m) => {
             const key = m.material_id;

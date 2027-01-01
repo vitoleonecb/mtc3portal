@@ -3,6 +3,7 @@ import axios from "axios";
 import { jwtDecode } from "jwt-decode";
 import { Link, useLocation } from "react-router-dom";
 import { format } from "date-fns";
+import { formatUtcMysqlWorkshopDate } from "../utils/workshopDate.js";
 
 // UI Components
 import { Heading1, Heading2, CurrentWorkshopHeading, UpcomingWorkshopsHeading, PastWorkshopsHeading } from "../Headings.jsx";
@@ -232,7 +233,7 @@ export function WorkshopsPage() {
             workshop_description: workshopCreateForm.workshopDescription,
             workshop_date: workshopCreateForm.workshopTime,        // ISO string or "YYYY-MM-DD HH:mm:ss"
             workshop_location: workshopCreateForm.workshopLocation,
-            workshop_public: workshopCreateForm.workshopStyle === 'public' ? 1 : 0
+            workshop_public: workshopCreateForm.workshopStyle === 'Outdoors' ? 1 : 0
           };
       
           await axios.post(
@@ -268,9 +269,7 @@ export function WorkshopsPage() {
       // Helper to show preview date nicely (fallback "—")
       function previewDate(d) {
         if (!d) return "—";
-        const dt = new Date(d);
-        if (Number.isNaN(+dt)) return d; // show raw if not parseable
-        return format(dt, "EEEE 'at' h:mm a | MM-dd-yyyy");
+        return formatUtcMysqlWorkshopDate(d) || d;
       }
     const workshopDecorations = useMemo(() => {
         const DECORATION_PROB = 0.25;
@@ -444,11 +443,11 @@ export function WorkshopsPage() {
             
                 {currentStep === 4 && (
                   <>
-                    <Heading2 text="Style" />
+                    <Heading2 text="Where does it happen?" />
                     <DropDown
                       reset={false}
                       onSelect={handleStyleSelect}
-                      options={["Public", "Private"]}
+                      options={["Outdoors", "In Studio"]}
                     />
                   </>
                 )}

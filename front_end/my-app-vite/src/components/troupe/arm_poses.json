@@ -1,0 +1,23 @@
+{
+  "sprout": {"armB": {"kind": "s_curve", "via1": [21, -22], "via2": [5, 8], "hand": [24, 8]}, "armF": {"kind": "straight", "hand": [-10, 58]}, "carryPlankLift": 10,
+    "activities": {"carry": {"armB": {"kind": "bent", "via": [20, -31], "hand": [27.8, -75.7]}, "armF": {"kind": "bent", "via": [-18, -32], "hand": [-16.9, -78.7]}}}},
+  "ember": {"armB": {"kind": "bent", "via": [-28, 19], "hand": [-19, -14]}, "armF": {"kind": "curve", "via": [34, 8], "hand": [25, 51]}},
+  "shade": {"armB": {"kind": "straight", "hand": [-16, 15]}, "armF": {"kind": "bent", "via": [17, 15], "hand": [8, 59]}, "carryPlankLift": 10,
+    "activities": {"carry": {"armB": {"kind": "straight", "hand": [-18, 0]}, "armF": {"kind": "bent", "via": [32, -29], "hand": [34.6, -70.2]}}}},
+  "amber": {"armF": {"kind": "s_curve", "via1": [35, -18], "via2": [5, 37], "hand": [27, 66]}},
+  "wick": {"armB": {"kind": "curve", "via": [9, 20], "hand": [-6, 36]}, "armF": {"kind": "straight", "hand": [14, 49]}, "carryPlankLift": 10,
+    "activities": {"carry": {"armB": {"kind": "straight", "hand": [-9, 39]}, "armF": {"kind": "bent", "via": [30, -27], "hand": [32.5, -58.7]}}}},
+  "cue": {"armF": {"kind": "bent", "via": [18, 11], "hand": [25, 28]}},
+  "brio": {"armB": {"kind": "s_curve", "via1": [-38, -19], "via2": [-7, 31], "hand": [-34, 20]}, "armF": {"kind": "straight", "hand": [24, 70]}, "carryPlankLift": 10,
+    "activities": {"carry": {"armB": {"kind": "bent", "via": [-16, -42], "hand": [20.8, -68.3]}, "armF": {"kind": "bent", "via": [45, -31], "hand": [47, -72.2]}}}},
+  "fern": {"armB": {"kind": "straight", "hand": [22, 21]}, "armF": {"kind": "curve", "via": [-31, -8], "hand": [-20, 38]}},
+  "tally": {"armB": {"kind": "curve", "via": [10, 20], "hand": [-19, 64]}, "armF": {"kind": "bent", "via": [19, 18], "hand": [7, 46]}},
+  "rook": {"armB": {"kind": "s_curve", "via1": [-35, -16], "via2": [-7, 33], "hand": [-28, 39]}, "armF": {"kind": "keep", "hand": [4.75, 55.55]}},
+  "juno": {"armB": {"kind": "bent", "via": [-25, 19], "hand": [-15, -21]}, "armF": {"kind": "straight", "hand": [6, 60]}},
+  "mott": {"armF": {"kind": "straight", "hand": [26, 16]}, "carryPlankLift": 10,
+    "activities": {"carry": {"armB": {"kind": "bent", "via": [-30, -28], "hand": [-2.6, -61.3]}, "armF": {"kind": "straight", "hand": [30, 0]}}}},
+  "lark": {"armB": {"kind": "straight", "hand": [-10, -10]}, "armF": {"kind": "curve", "via": [28, -13], "hand": [20, 72]}},
+  "opal": {"armB": {"kind": "s_curve", "via1": [-30, -10], "via2": [-4, 38], "hand": [-21, 25]}, "armF": {"kind": "curve", "via": [28, 15], "hand": [19, 68]}, "carryPlankLift": 10,
+    "activities": {"carry": {"armB": {"kind": "bent", "via": [-27, -40], "hand": [-8, -82.4]}, "armF": {"kind": "bent", "via": [28, -40], "hand": [24.3, -86.4]}}}},
+  "pip": {"armB": {"kind": "straight", "hand": [17, -19]}, "armF": {"kind": "s_curve", "via1": [-17, 4], "via2": [-2, 28], "hand": [-15, 43]}}
+}

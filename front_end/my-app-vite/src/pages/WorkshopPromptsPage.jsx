@@ -4,7 +4,7 @@ import React, {
     useContext
   } from "react";
   
-import { useParams, useNavigate, useLocation } from "react-router-dom";
+import { Link, Navigate, useParams, useNavigate, useLocation } from "react-router-dom";
 import axios from "axios";
 import { jwtDecode } from "jwt-decode";;
 
@@ -25,8 +25,13 @@ import { ModuleNavigator } from "../Buttons.jsx";
 import { ModuleEdge } from "../EdgePages.jsx";
 
 import { Heading1 } from "../Headings.jsx";
+import { WorkshopAccessGate } from "../components/WorkshopAccessGate.jsx";
 
 export function WorkshopPromptsPage() {
+    return <WorkshopAccessGate><WorkshopPromptsContent /></WorkshopAccessGate>;
+}
+
+function WorkshopPromptsContent() {
     const { workshopId, moduleId, promptId } = useParams();
     const accessToken = localStorage.getItem('accessToken');
     let decodedToken = null;
@@ -42,19 +47,23 @@ export function WorkshopPromptsPage() {
     const userId = decodedToken?.user_id;
     const [isAdmin, setIsAdmin] = useState(false);
     const [responseSnapshot, setResponseSnapshot] = useState({ promptId: null, rows: null });
+    const [communityResponseError, setCommunityResponseError] = useState("");
     const allResponses = String(responseSnapshot.promptId) === String(promptId)
         ? responseSnapshot.rows
         : null;
     const [currentUserResponseId, setCurrentUserResponseId] = useState(null);
     const [currentUserName, setCurrentUserName] = useState("");
-    const [RSVPStatus, setRSVPStatus] = useState(undefined);
     const [promptsList, setPromptsList] = useState([]);
+    const [moduleLoad, setModuleLoad] = useState({ key: null, status: 'loading' });
+    const [promptLoad, setPromptLoad] = useState({ key: null, status: 'loading' });
     const [remainingModules, setRemainingModules] = useState(0);
     const [promptIndex, setPromptIndex] = useState(0);
     const [promptMode, setPromptMode] = useState('edit');
     const [RSVPEarned, setRSVPEarned] = useState(false);
     const [nextModulePath, setNextModulePath] = useState(null);
     const [responseData, setResponseData] = useState([]);
+    const [ownModerationStatus, setOwnModerationStatus] = useState(null);
+    const [responseRefresh, setResponseRefresh] = useState(0);
     const [endOfPrompts, setEndOfPrompts] = useState(false);
     const [moduleComplete, setModuleComplete] = useState(false);
     const [RSVPPath, setRSVPPath] = useState(null);
@@ -62,6 +71,9 @@ export function WorkshopPromptsPage() {
     const navigate = useNavigate();
     const location = useLocation();
     const { state: progressState, setState: setProgressState, moduleStatus, setModuleStatus } = useContext(ProgressContext);
+    const moduleKey = `${workshopId}:${moduleId}`;
+    const currentModuleLoad = moduleLoad.key === moduleKey ? moduleLoad : { status: 'loading' };
+    const currentPromptLoad = promptLoad.key === moduleKey ? promptLoad : { status: 'loading' };
 
     useEffect(() => {
         if (location.state?.moduleStatus) {
@@ -70,26 +82,28 @@ export function WorkshopPromptsPage() {
       }, []);
 
     useEffect(() => {
-        const fetchRSVPStatus = async () => {
-            try {
-                const response = await axios.get(`${import.meta.env.VITE_API_URL}/workshops/${workshopId}/rsvp/${userId}/status`, { 
-                    headers: {
-                        'Content-Type': 'application/json',
-                        'Authorization': `Bearer ${accessToken}`
-                    }
-                });
-
-                response.data.length === 1 ? setRSVPStatus(true) : setRSVPStatus(false);
-
-                console.log(`RSVP Status: ${response.data.length === 1 ? 'YES RSVP':'NO RSVP'}`)
-            } catch (error) {
-                console.log(`Front End Fetch Error: ${error}`);
+        let cancelled = false;
+        axios.get(`${import.meta.env.VITE_API_URL}/workshops/${workshopId}/modules`, {
+            headers: { Authorization: `Bearer ${accessToken}` }
+        }).then(({ data }) => {
+            if (cancelled) return;
+            const currentModule = data.find((module) => String(module.workshop_module_id) === String(moduleId));
+            if (currentModule) {
+                setModuleLoad({ key: moduleKey, status: 'ready', phase: currentModule.workshop_module_status, name: currentModule.workshop_module_name });
+                setModuleStatus(currentModule.workshop_module_status);
+            } else {
+                setModuleLoad({ key: moduleKey, status: 'missing' });
             }
-        }
-        fetchRSVPStatus()
-    },[])
+        }).catch((error) => {
+            if (cancelled) return;
+            console.error('Failed to load module status:', error);
+            setModuleLoad({ key: moduleKey, status: 'error' });
+        });
+        return () => { cancelled = true; };
+    }, [workshopId, moduleId, moduleKey, accessToken, setModuleStatus]);
 
     useEffect(() => {
+        let cancelled = false;
         const fetchPromptInformation = async () => {
             try {
                 const response = await axios.get(`${import.meta.env.VITE_API_URL}/workshops/${workshopId}/modules/${moduleId}/prompts`, { 
@@ -98,6 +112,7 @@ export function WorkshopPromptsPage() {
                         'Authorization': `Bearer ${accessToken}`
                     }
                 });
+                if (cancelled) return;
 
                 const parsedData = response.data.map(p => ({
                     ...p,
@@ -112,13 +127,17 @@ export function WorkshopPromptsPage() {
                 setPromptsList(parsedData);
                 const index = parsedData.findIndex(p => p.workshop_prompt_id == promptId);
                 setPromptIndex(index >= 0 ? index : 0);
+                setPromptLoad({ key: moduleKey, status: 'ready' });
             } catch (error) {
-                console.log(`Front End Fetch Error: ${error}`);
+                if (cancelled) return;
+                console.error('Failed to load prompts:', error);
+                setPromptLoad({ key: moduleKey, status: error?.response?.status === 403 ? 'forbidden' : 'error' });
             }
         }
 
         fetchPromptInformation();
-    }, [workshopId, moduleId, accessToken]);
+        return () => { cancelled = true; };
+    }, [workshopId, moduleId, moduleKey, accessToken]);
 
     useEffect(() => {
         if (promptsList.length === 0) return;
@@ -144,6 +163,24 @@ export function WorkshopPromptsPage() {
     },[userId]);
 
     useEffect(() => {
+        if (!isAdmin) return;
+        let lastRefresh = 0;
+        const refreshOnReturn = () => {
+            if (document.visibilityState === 'hidden') return;
+            const now = Date.now();
+            if (now - lastRefresh < 500) return;
+            lastRefresh = now;
+            setResponseRefresh((previous) => previous + 1);
+        };
+        window.addEventListener('focus', refreshOnReturn);
+        document.addEventListener('visibilitychange', refreshOnReturn);
+        return () => {
+            window.removeEventListener('focus', refreshOnReturn);
+            document.removeEventListener('visibilitychange', refreshOnReturn);
+        };
+    }, [isAdmin]);
+
+    useEffect(() => {
         if (promptsList[promptIndex]?.prompt_template_id === 3) {
             const checkListPrompts = promptsList[promptIndex].workshop_prompt_options.checkListPrompts;
     
@@ -160,6 +197,7 @@ export function WorkshopPromptsPage() {
     }, [promptsList, promptIndex]);
 
     useEffect(() => {
+        if (currentModuleLoad.status !== 'ready' || currentPromptLoad.status !== 'ready' || currentModuleLoad.phase === 'pending') return;
         const fetchProgress = async () => {
             try {
                 const response = await axios.get(
@@ -178,7 +216,7 @@ export function WorkshopPromptsPage() {
         };
     
         fetchProgress();
-    }, [promptIndex, promptsList.length]);
+    }, [promptIndex, promptsList.length, moduleId, accessToken, currentModuleLoad.status, currentModuleLoad.phase, currentPromptLoad.status, setProgressState]);
 
     useEffect(() => {
         if (promptsList.length > 0 && progressState?.current != null) {
@@ -211,80 +249,73 @@ export function WorkshopPromptsPage() {
       }, [promptsList, promptIndex]);
 
     useEffect(() => {
+        if (currentModuleLoad.status !== 'ready' || currentPromptLoad.status !== 'ready' || currentModuleLoad.phase === 'pending') return;
         let cancelled = false;
         
         const fetchResponse = async () => {
             
             if (!promptId) return;
-            if (RSVPStatus === undefined) return;
+            setResponseSnapshot((previous) => String(previous.promptId) === String(promptId)
+                ? previous : { promptId, rows: null });
+            setCommunityResponseError("");
+            setCurrentUserResponseId(null);
+            setCurrentUserName("");
+            setOwnModerationStatus(null);
             if (moduleStatus === 'processing' || moduleStatus === 'completed') {
                 setPromptMode('view');
             }
 
+            let hasOwnResponse = false;
             try {
                 const me = await axios.get(
                     `${import.meta.env.VITE_API_URL}/workshops/prompts/${promptId}/response`,
-                    {
-                        headers: {
-                            'Content-Type': 'application/json',
-                            Authorization: `Bearer ${accessToken}`
-                        }
-                    }
-                )
+                    { headers: { Authorization: `Bearer ${accessToken}` } }
+                );
                 if (cancelled) return;
-
-                if (isAdmin || RSVPStatus || moduleStatus === 'completed') {
-
-                    const allResponsesResponse = await axios.get(
-                        `${import.meta.env.VITE_API_URL}/workshops/${workshopId}/modules/${moduleId}/prompts/${promptId}`,
-                        {
-                            headers: {
-                                'Content-Type': 'application/json',
-                                Authorization: `Bearer ${accessToken}`
-                            }
-                        }
-                    )
-                    if (cancelled) return;
-
-                    const responsesData = allResponsesResponse.data || [];
-                    setResponseSnapshot({ promptId, rows: responsesData });
-		            console.log(responsesData);
-
-                    // Locate the current user's response row (if any)
-                    if (userId != null) {
-                      const mine = responsesData.find(r => Number(r.user_id) === Number(userId));
-                      if (mine) {
-                        setCurrentUserResponseId(mine.workshop_response_id);
-                        const fullName = `${mine.first_name || ''} ${mine.last_name || ''}`.trim();
-                        setCurrentUserName(fullName || mine.username || "");
-                      } else {
-                        setCurrentUserResponseId(null);
-                        setCurrentUserName("");
-                      }
-                    }
-                }
-
                 if (me.data?.response) {
+                    hasOwnResponse = true;
+                    setOwnModerationStatus(me.data.moderationStatus || null);
                     const parsed = typeof me.data.response === 'string'
                     ? JSON.parse(me.data.response)
                     : me.data.response;
                     setPromptMode('view');         
                     setResponseData(parsed);
                 } else {
-                    setPromptMode('edit');
+                    setPromptMode(moduleStatus === 'processing' || moduleStatus === 'completed' ? 'view' : 'edit');
                     setResponseData([]);
 		        }
             } catch (error) {
                 if (cancelled) return;
                 console.log(`Front End Error: ${error}`);
-                setPromptMode('edit');
+                setPromptMode(moduleStatus === 'processing' || moduleStatus === 'completed' ? 'view' : 'edit');
                 setResponseData([]);
+            }
+
+            if (!isAdmin && !hasOwnResponse && moduleStatus !== 'completed') return;
+            try {
+                const { data } = await axios.get(
+                    `${import.meta.env.VITE_API_URL}/workshops/${workshopId}/modules/${moduleId}/prompts/${promptId}`,
+                    { headers: { Authorization: `Bearer ${accessToken}` } }
+                );
+                if (cancelled) return;
+                const responsesData = Array.isArray(data) ? data : [];
+                setResponseSnapshot({ promptId, rows: responsesData });
+
+                const mine = responsesData.find(r => Number(r.user_id) === Number(userId));
+                if (mine) {
+                    setCurrentUserResponseId(mine.workshop_response_id);
+                    const fullName = `${mine.first_name || ''} ${mine.last_name || ''}`.trim();
+                    setCurrentUserName(fullName || mine.username || "");
+                }
+            } catch (error) {
+                if (cancelled) return;
+                setCommunityResponseError(error?.response?.data?.error || 'Could not load community responses.');
             }
         }
 
         fetchResponse();
         return () => { cancelled = true; };
-    }, [promptId, isAdmin, accessToken, workshopId, moduleId, RSVPStatus]);
+    }, [promptId, isAdmin, accessToken, workshopId, moduleId, moduleStatus, currentModuleLoad.status, currentModuleLoad.phase, currentPromptLoad.status, responseRefresh, userId]);
 
     //Debugging Next Button Persistence BEGIN
 
@@ -412,7 +443,7 @@ export function WorkshopPromptsPage() {
     };
 
     const handleSubmit = async () => {
-        if (promptMode === 'view') return false;
+        if (promptMode === 'view' || moduleStatus === 'processing' || moduleStatus === 'completed') return false;
         try {
           if (isEmptyResponse(responseData)) {
             console.log('Nothing to submit');
@@ -426,6 +457,8 @@ export function WorkshopPromptsPage() {
           );
           if (res.status === 200 || res.status === 201) {
             setPromptMode('view');
+            setOwnModerationStatus(res.data?.moderationStatus || 'pending');
+            setResponseRefresh((previous) => previous + 1);
             // setProgressState(prev => ({ current: prev.current + 1, max: prev.max }));
             if (promptIndex === promptsList.length - 1) {
                 await handleEndOfModule();
@@ -510,6 +543,8 @@ export function WorkshopPromptsPage() {
             if (promptIndex < promptsList.length - 1) {
               const nextPromptId = promptsList[promptIndex + 1].workshop_prompt_id;
               navigate(`/workshops/${workshopId}/modules/${moduleId}/prompts/${nextPromptId}`);
+            } else if (moduleStatus === 'processing' || moduleStatus === 'completed') {
+              navigate(`/workshops/${workshopId}/modules`);
             } else {
               setEndOfPrompts(true);
             }
@@ -522,6 +557,8 @@ export function WorkshopPromptsPage() {
 
     const prompt = promptsList[promptIndex];
     const instructionNeeded = [4, 6].includes(prompt?.prompt_template_id);
+    const submissionsClosed = moduleStatus === 'processing' || moduleStatus === 'completed';
+    const isReadOnly = promptMode === 'view' || submissionsClosed;
 
     const dotColor = moduleStatus === 'completed'
         ? 'rgb(153, 66, 66)'
@@ -532,19 +569,19 @@ export function WorkshopPromptsPage() {
 
         switch (prompt.prompt_template_id) {
             case 1:
-                return <MultipleChoiceTemplate responseData={responseData} disabled={promptMode === 'view'} onUpdateResponse={handleResponseChange} multipleChoiceOptions={prompt.workshop_prompt_options} />;
+                return <MultipleChoiceTemplate responseData={responseData} disabled={isReadOnly} onUpdateResponse={handleResponseChange} multipleChoiceOptions={prompt.workshop_prompt_options} />;
             case 3:
-                return <CheckListTemplate  responseData={responseData} disabled={promptMode === 'view'} onUpdateResponse={handleResponseChange} checkListOptions={prompt.workshop_prompt_options} />;
+                return <CheckListTemplate  responseData={responseData} disabled={isReadOnly} onUpdateResponse={handleResponseChange} checkListOptions={prompt.workshop_prompt_options} />;
             case 4:
-                return <ShortResponseTemplate  responseData={responseData} disabled={promptMode === 'view'} onUpdateResponse={handleResponseChange} shortResponseOptions={prompt.workshop_prompt_options} />;
+                return <ShortResponseTemplate  responseData={responseData} disabled={isReadOnly} submissionsClosed={submissionsClosed} onUpdateResponse={handleResponseChange} shortResponseOptions={prompt.workshop_prompt_options} />;
             case 6:
-                return <DragAndDropTemplate  responseData={responseData} disabled={promptMode === 'view'} onInitialPositions={setResponseData} onUpdateResponse={handleResponseChange} dragOptions={prompt.workshop_prompt_options} />;
+                return <DragAndDropTemplate  responseData={responseData} disabled={isReadOnly} onInitialPositions={setResponseData} onUpdateResponse={handleResponseChange} dragOptions={prompt.workshop_prompt_options} />;
             case 7:
-                return <SampleRaterTemplate  responseData={responseData} disabled={promptMode === 'view'} onUpdateResponse={handleResponseChange} reference={prompt.workshop_prompt_reference} />;
+                return <SampleRaterTemplate  responseData={responseData} disabled={isReadOnly} onUpdateResponse={handleResponseChange} reference={prompt.workshop_prompt_reference} />;
             case 8:
-                return <ScriptNotationTemplate  responseData={responseData} disabled={promptMode === 'view'} onUpdateResponse={handleResponseChange} reference={prompt.workshop_prompt_reference} />;
+                return <ScriptNotationTemplate  responseData={responseData} disabled={isReadOnly} submissionsClosed={submissionsClosed} onUpdateResponse={handleResponseChange} reference={prompt.workshop_prompt_reference} />;
             case 9:
-                return <DropDownTemplate  responseData={responseData} disabled={promptMode === 'view'} onUpdateResponse={handleResponseChange} dropDownOptions={prompt.workshop_prompt_options} />;
+                return <DropDownTemplate  responseData={responseData} disabled={isReadOnly} onUpdateResponse={handleResponseChange} dropDownOptions={prompt.workshop_prompt_options} />;
             default:
                 return <div>Unknown Template</div>;
         }
@@ -563,6 +600,8 @@ export function WorkshopPromptsPage() {
                 currentUserName={currentUserName}
                 dotColor={dotColor}
                 moduleStatus={moduleStatus}
+                redactIdentity={decodedToken?.user_type === 'guest'}
+                onModerationChange={() => setResponseRefresh((previous) => previous + 1)}
               />
             );
         }
@@ -571,7 +610,48 @@ export function WorkshopPromptsPage() {
 
     const isFirst = promptIndex === 0;
 
+    if (currentPromptLoad.status === 'forbidden') {
+        return (
+            <section className="workshopAccessGate" aria-labelledby="pendingModuleTitle">
+                <h1 id="pendingModuleTitle">This module is not open yet</h1>
+                <p>Its prompts are still being prepared. Check the workshop page for modules you can use now.</p>
+                <Link className="workshopAccessGateButton" to={`/workshops/${workshopId}/modules`}>Back to workshop</Link>
+            </section>
+        );
+    }
+
+    if (currentModuleLoad.status === 'loading' || currentPromptLoad.status === 'loading') {
+        return <p role="status">Loading module...</p>;
+    }
+
+    if (currentModuleLoad.status !== 'ready' || currentPromptLoad.status !== 'ready') {
+        return (
+            <section className="workshopAccessGate" aria-labelledby="unavailablePromptTitle">
+                <h1 id="unavailablePromptTitle">Prompt unavailable</h1>
+                <p>We could not open this workshop prompt.</p>
+                <Link className="workshopAccessGateButton" to={`/workshops/${workshopId}/modules`}>Back to workshop</Link>
+            </section>
+        );
+    }
+
+    if (currentModuleLoad.phase === 'pending') {
+        return <Navigate to={`/workshops/${workshopId}/modules/${moduleId}/prompts/edit`} replace state={{ moduleName: currentModuleLoad.name, moduleId: Number(moduleId) }} />;
+    }
+
+    if (!promptsList.some((item) => String(item.workshop_prompt_id) === String(promptId))) {
+        return (
+            <section className="workshopAccessGate" aria-labelledby="missingPromptTitle">
+                <h1 id="missingPromptTitle">Prompt unavailable</h1>
+                <p>This prompt is not part of the selected module.</p>
+                <Link className="workshopAccessGateButton" to={`/workshops/${workshopId}/modules`}>Back to workshop</Link>
+            </section>
+        );
+    }
+
     if (endOfPrompts) {
+        if (moduleStatus === 'processing' || moduleStatus === 'completed') {
+            return <Navigate to={`/workshops/${workshopId}/modules`} replace />;
+        }
         return (
             <>
                 <ModuleEdge 
@@ -594,9 +674,22 @@ export function WorkshopPromptsPage() {
                 <Heading1 text={prompt.prompt_template_id === 4 ? 'Free Response' : 'Drag and Drop'} />
             )}
 
-            {renderPrompt()}
+            <div className={isReadOnly ? 'readOnlyPrompt' : undefined}>
+                {renderPrompt()}
+            </div>
 
-            {(isAdmin || RSVPStatus || moduleStatus === 'completed') && Array.isArray(allResponses) && allResponses.length > 0 && (
+            {communityResponseError && <p role="alert">{communityResponseError}</p>}
+            {ownModerationStatus === 'declined' && moduleStatus === 'open' && (
+                <div className="declinedResponseNotice">
+                    <p>Your response was declined. You can revise it while this module is open.</p>
+                    {promptMode === 'view' && (
+                        <button type="button" className="logInButton" onClick={() => setPromptMode('edit')}>
+                            Edit response
+                        </button>
+                    )}
+                </div>
+            )}
+            {Array.isArray(allResponses) && (
                 <>
                     {renderResponses()}
                 </>
@@ -608,7 +701,7 @@ export function WorkshopPromptsPage() {
                 backClick={handleBack}
                 nextClick={handleNext}
                 isReader={true}
-		        promptMode={promptMode}
+		        promptMode={isReadOnly ? 'view' : promptMode}
 		        endOfPrompts={endOfPrompts}
             />
         </>

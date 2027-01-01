@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import axios from 'axios';
-import { useParams, useNavigate } from 'react-router-dom';
+import { Link, useParams, useNavigate } from 'react-router-dom';
 import { jwtDecode } from 'jwt-decode';
 
 import { Heading1, Heading2 } from '../Headings.jsx';
@@ -19,6 +19,7 @@ export function TicketPurchasePage() {
     const [purchased, setPurchased] = useState(false);
     const [confirmationPending, setConfirmationPending] = useState(false);
     const [isMember, setIsMember] = useState(false);
+    const [ticketCancelled, setTicketCancelled] = useState(false);
     const [email, setEmail] = useState('');
     const [emailError, setEmailError] = useState('');
     const [guestUserId, setGuestUserId] = useState(null);
@@ -64,6 +65,8 @@ export function TicketPurchasePage() {
                 const ticket = ticketRes.data.ticket;
                 if (ticket && ticket.ticket_status !== 'cancelled') {
                     setPurchased(true);
+                } else if (ticket?.ticket_status === 'cancelled') {
+                    setTicketCancelled(true);
                 }
             } catch (err) {
                 console.error('Fetch showcase error:', err);
@@ -190,6 +193,16 @@ export function TicketPurchasePage() {
                     </div>
                 </div>
             </>
+        );
+    }
+
+    if (ticketCancelled) {
+        return (
+            <div className="EdgeBox" style={stackStyle}>
+                <Heading1 text="Ticket Cancelled" />
+                <p className="RSVPDetailText">Ticket cancelled. Contact <Link to="/contact" className="lockedTooltipRegisterLink">support</Link> for help.</p>
+                <button className="logInButton" onClick={() => navigate(`/showcases/${showcaseId}`)}>Back to Showcase</button>
+            </div>
         );
     }
 

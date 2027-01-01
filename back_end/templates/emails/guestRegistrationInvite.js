@@ -1,17 +1,16 @@
-export function guestRegistrationInviteEmail({ userName, email, registerUrl, continueUrl, userId, workshopName, rsvpEarned = false }) {
-  const subject = rsvpEarned ? '[TEST] WORKSHOP_RSVP_EARNED_GUEST — MTC3' : '[TEST] GUEST_WORKSHOP_INCOMPLETE — MTC3';
+import { renderEmail } from './emailLayout.js';
 
-  const html = `<!DOCTYPE html>
-<html><head><meta charset="utf-8"/></head>
-<body style="margin:0;padding:20px;font-family:Arial,sans-serif;">
-  <h2>Template: GUEST_REGISTRATION_INVITE</h2>
-  <p><strong>User:</strong> ${userName} (ID ${userId})</p>
-  <p><strong>Email:</strong> ${email}</p>
-  <p>Your responses${workshopName ? ` for ${workshopName}` : ''} have been saved.</p>
-  ${rsvpEarned
-    ? `<p>You have earned a workshop RSVP. Create your account and verify your email to access and confirm it. Your workshop location is available after verification.</p><p><a href="${registerUrl}">Create your account</a></p>`
-    : `<p>Complete the remaining workshop modules to earn an RSVP and see the workshop location after account creation.</p><p><a href="${continueUrl}">Continue the current workshop</a></p><p><a href="${registerUrl}">Create your account</a></p>`}
-</body></html>`;
-
-  return { subject, html };
+export function guestRegistrationInviteEmail({ userName, registerUrl, continueUrl, userId, workshopName, rsvpEarned = false }) {
+  const workshop = workshopName || 'the workshop';
+  return renderEmail({
+    subject: rsvpEarned ? 'Your workshop RSVP is ready — MTC3' : 'Continue your workshop — MTC3',
+    preheader: rsvpEarned ? 'Create your account to access your earned RSVP.' : 'Your responses are saved. Continue the remaining modules.',
+    title: rsvpEarned ? 'You earned a workshop RSVP' : 'Your workshop responses are saved',
+    paragraphs: rsvpEarned
+      ? [`Hi ${userName || 'there'}, you have earned a workshop RSVP for ${workshop}.`, 'Create your account to view the workshop details and confirm your RSVP. This email link also verifies your email when you create your account.']
+      : [`Hi ${userName || 'there'}, your responses for ${workshop} have been saved.`, 'Complete the remaining workshop modules to earn an RSVP. Your workshop location becomes available after account creation.'],
+    action: rsvpEarned ? { label: 'Create your account', url: registerUrl } : { label: 'Continue the current workshop', url: continueUrl },
+    secondaryAction: rsvpEarned ? null : { label: 'Create your account', url: registerUrl },
+    family: 'workshop', seed: `${userId}:${workshop}:${rsvpEarned}`,
+  });
 }

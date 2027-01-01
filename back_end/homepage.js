@@ -1,3 +1,4 @@
+import { recordActivity } from './services/activityService.js';
 import express from 'express';
 import { connection } from './app.js';
 import dayjs from 'dayjs';
@@ -10,6 +11,7 @@ import { getPromptContext } from './services/workshopAccessPolicy.js';
 import { verifyGuestWorkshopToken } from './services/guestWorkshopLinks.js';
 import { enqueueEmailConfirmation } from './services/emailConfirmation.js';
 import { guestWorkshopSaveAccess } from './services/guestWorkshopSaveAccess.js';
+import { saveGuestReminderChoice, readGuestReminder, reminderEnabled, enqueueGuestReminder } from './services/guestWorkshopReminder.js';
 import {
   getMCAnalytics,
   getCLAnalytics,
@@ -135,7 +137,8 @@ homepageRouter.post('/guest-progress', guestProgressLimiter, async (req, res) =>
       'SELECT 1 FROM workshop_rsvps WHERE user_id = ? AND workshop_id = ? LIMIT 1',
       [guest.userId, guest.workshopId]
     );
-    return res.json({ workshopId: guest.workshopId, email: user.email, rsvpEarned: Boolean(rsvp), responses: rows.map((row) => {
+    const reminder = await readGuestReminder(connection, guest.userId, guest.workshopId);
+    return res.json({ workshopId: guest.workshopId, email: user.email, reminderOptIn: reminderEnabled(reminder), emailOwnershipProof: guest.emailOwnershipProof === true, rsvpEarned: Boolean(rsvp), responses: rows.map((row) => {
       let content = row.content;
       if (typeof content === 'string') {
         try { content = JSON.parse(content); } catch { /* Plain text response. */ }
@@ -146,6 +149,18 @@ homepageRouter.post('/guest-progress', guestProgressLimiter, async (req, res) =>
     console.error('Guest progress error:', error.message);
     return res.status(500).json({ error: 'Could not load workshop progress.' });
   }
+});
+
+homepageRouter.post('/guest-reminder', guestProgressLimiter, async (req, res) => {
+  const guest = verifyGuestWorkshopToken(req.body?.guestToken, process.env.ACCESS_TOKEN_SECRET);
+  if (!guest) return res.status(403).json({ error: 'This continuation link has expired or is invalid.' });
+  if (req.body?.reminderOptIn !== false) return res.status(400).json({ error: 'Use this action to cancel a reminder.' });
+  try {
+    const [[user]] = await connection.query('SELECT user_type FROM users WHERE user_id=? AND email=?', [guest.userId,guest.email]);
+    if (user?.user_type !== 'guest') return res.status(403).json({ error: 'This guest link is no longer available.' });
+    await connection.query('UPDATE guest_workshop_reminders SET opted_in=FALSE WHERE user_id=? AND workshop_id=?', [guest.userId,guest.workshopId]);
+    return res.json({ reminderOptIn: false });
+  } catch { return res.status(500).json({ error: 'Could not cancel your reminder.' }); }
 });
 
 homepageRouter.post('/guest-link', guestLinkLimiter, async (req, res) => {
@@ -193,7 +208,7 @@ homepageRouter.post('/guest-link', guestLinkLimiter, async (req, res) => {
  * GET /api/homepage/feed
  *
  * Public (no auth). Returns everything the dynamic homepage needs:
- *   - currentWorkshop  – the nearest upcoming workshop with public-visible modules
+ *   - currentWorkshop  – the nearest upcoming workshop
  *   - openModules      – all open modules with their full prompt lists
  *   - publicPreviewModules – processing/completed modules with anonymized approved response previews
  *   - firstPromptPath  – convenience path for logged-in CTA
@@ -209,36 +224,38 @@ homepageRouter.get('/feed', async (req, res) => {
     if (req.query.workshopId != null && !hasRequestedWorkshop) {
       return res.status(400).json({ error: 'Valid workshopId is required.' });
     }
-    const defaultWorkshopSelectionSql = `
-      SELECT DISTINCT w.workshop_id, w.workshop_name, w.workshop_description,
+    const [[nearestUpcoming]] = await connection.query(`
+      SELECT workshop_id
+      FROM workshops
+      WHERE workshop_date > UTC_TIMESTAMP()
+      ORDER BY workshop_date ASC, workshop_id DESC
+      LIMIT 1
+    `);
+    const currentWorkshopId = Number(nearestUpcoming?.workshop_id);
+    if (hasRequestedWorkshop && requestedWorkshopId !== currentWorkshopId) {
+      const [[archiveWorkshop]] = await connection.query(`
+        SELECT w.workshop_id
+        FROM workshops w
+        JOIN showcases s ON s.showcase_id = w.showcase_id
+        JOIN workshop_modules wm ON wm.workshop_id = w.workshop_id
+        WHERE w.workshop_id = ? AND w.workshop_date <= UTC_TIMESTAMP()
+          AND wm.workshop_module_status != 'pending'
+        LIMIT 1
+      `, [requestedWorkshopId]);
+      if (!archiveWorkshop) {
+        return res.status(404).json({ error: 'Public workshop preview not found.' });
+      }
+    }
+    const [workshopRows] = await connection.query(`
+      SELECT w.workshop_id, w.workshop_name, w.workshop_description,
              w.workshop_date,
-             (w.workshop_date > NOW()) AS is_upcoming,
+             (w.workshop_date > UTC_TIMESTAMP()) AS is_upcoming,
              (w.workshop_location IS NOT NULL AND TRIM(w.workshop_location) != '') AS has_workshop_location
       FROM workshops w
-      JOIN workshop_modules wm ON w.workshop_id = wm.workshop_id
-      WHERE wm.workshop_module_status != 'pending'
-        AND w.workshop_date > NOW()
-      ORDER BY w.workshop_date ASC, w.workshop_id DESC
+      WHERE w.workshop_id = ?
       LIMIT 1
-    `;
-    const workshopSelectionSql = hasRequestedWorkshop
-      ? `
-          SELECT DISTINCT w.workshop_id, w.workshop_name, w.workshop_description,
-                 w.workshop_date,
-                 (w.workshop_date > NOW()) AS is_upcoming,
-                 (w.workshop_location IS NOT NULL AND TRIM(w.workshop_location) != '') AS has_workshop_location
-          FROM workshops w
-          LEFT JOIN showcases s ON w.showcase_id = s.showcase_id
-          JOIN workshop_modules wm ON wm.workshop_id = w.workshop_id
-          WHERE w.workshop_id = ?
-            AND wm.workshop_module_status != 'pending'
-            AND (w.workshop_date > NOW() OR s.showcase_id IS NOT NULL)
-          LIMIT 1
-        `
-      : defaultWorkshopSelectionSql;
-    let [workshopRows] = await connection.query(
-      workshopSelectionSql,
-      hasRequestedWorkshop ? [requestedWorkshopId] : []
+    `,
+      [hasRequestedWorkshop ? requestedWorkshopId : currentWorkshopId || 0]
     );
     if (hasRequestedWorkshop && workshopRows.length === 0) {
       return res.status(404).json({ error: 'Public workshop preview not found.' });
@@ -251,12 +268,25 @@ homepageRouter.get('/feed', async (req, res) => {
 
     if (workshopRows.length) {
       const ws = workshopRows[0];
+      const [[moduleReadiness]] = await connection.query(
+        `SELECT COUNT(*) AS moduleCount,
+                SUM(wm.workshop_module_status != 'open') AS unavailableCount,
+                SUM(NOT EXISTS (
+                  SELECT 1 FROM workshop_prompts wp
+                  WHERE wp.workshop_module_id = wm.workshop_module_id
+                )) AS emptyCount
+         FROM workshop_modules wm WHERE wm.workshop_id = ?`,
+        [ws.workshop_id]
+      );
       currentWorkshop = {
         workshopId: ws.workshop_id,
         workshopName: ws.workshop_name,
         workshopDescription: ws.workshop_description,
         workshopDate: ws.workshop_date,
         hasWorkshopLocation: Boolean(ws.has_workshop_location),
+        canCompleteInPreview: Number(moduleReadiness.moduleCount) > 0
+          && Number(moduleReadiness.unavailableCount) === 0
+          && Number(moduleReadiness.emptyCount) === 0,
       };
 
       // Fetch all non-pending modules for this workshop
@@ -306,8 +336,9 @@ homepageRouter.get('/feed', async (req, res) => {
         prompts: promptsByModule[m.workshop_module_id] || [],
       }));
 
+      const isArchivedWorkshop = Boolean(hasRequestedWorkshop && !ws.is_upcoming);
       openModules = publicModules
-        .filter((module) => module.moduleStatus === 'open')
+        .filter((module) => !isArchivedWorkshop && module.moduleStatus === 'open')
         .map((module) => ({
           moduleId: module.moduleId,
           moduleName: module.moduleName,
@@ -339,12 +370,20 @@ homepageRouter.get('/feed', async (req, res) => {
           WHERE wm.workshop_module_id IN (?)
             AND wr.workshop_response_acceptance = 1
           ORDER BY wr.workshop_response_created DESC
-          LIMIT 30
+          ${isArchivedWorkshop ? '' : 'LIMIT 30'}
         `, [previewModuleIds]);
 
         const responsesByModule = {};
         const responsesByPrompt = {};
+        const archiveResponsesByPrompt = {};
         for (const row of previewRows) {
+          if (isArchivedWorkshop && previewModules.some((module) => module.moduleId === row.workshop_module_id && module.moduleStatus === 'completed')) {
+            if (!archiveResponsesByPrompt[row.workshop_prompt_id]) archiveResponsesByPrompt[row.workshop_prompt_id] = [];
+            archiveResponsesByPrompt[row.workshop_prompt_id].push({
+              workshop_response_content: row.workshop_response_content,
+              workshop_response_acceptance: 1,
+            });
+          }
           const text = extractPublicResponseText(row.workshop_response_content);
           if (!text) continue;
           if (!responsesByModule[row.workshop_module_id]) {
@@ -377,6 +416,8 @@ homepageRouter.get('/feed', async (req, res) => {
               reference: prompt.reference,
               analytics,
               responses: responsesByPrompt[prompt.promptId] || [],
+              archiveResponses: isArchivedWorkshop && module.moduleStatus === 'completed'
+                ? archiveResponsesByPrompt[prompt.promptId] || [] : undefined,
             };
           }));
 
@@ -574,8 +615,13 @@ homepageRouter.get('/feed', async (req, res) => {
  * Body: { email, workshopId, responses: [{ promptId, templateId, content }] }
  */
 homepageRouter.post('/responses', responseLimiter, async (req, res) => {
+  let db;
+  let committed = false;
   try {
-    const { email, workshopId, responses, guestToken } = req.body;
+    const { email, workshopId, responses, guestToken, reminderOptIn } = req.body;
+    if (reminderOptIn !== undefined && typeof reminderOptIn !== 'boolean') {
+      return res.status(400).json({ error: 'Reminder choice must be true or false.' });
+    }
     const guest = guestToken
       ? verifyGuestWorkshopToken(guestToken, process.env.ACCESS_TOKEN_SECRET)
       : null;
@@ -599,26 +645,16 @@ homepageRouter.post('/responses', responseLimiter, async (req, res) => {
     if (!Number.isInteger(normalizedWorkshopId) || normalizedWorkshopId <= 0) {
       return res.status(400).json({ error: 'Valid workshopId is required.' });
     }
-    const [currentRows] = await connection.query(
+    db = await connection.getConnection();
+    await db.beginTransaction();
+    const [currentRows] = await db.query(
       `SELECT DISTINCT w.workshop_id, w.workshop_date
        FROM workshops w
-       JOIN workshop_modules wm ON wm.workshop_id = w.workshop_id
-       WHERE wm.workshop_module_status != 'pending' AND w.workshop_date > NOW()
-       ORDER BY w.workshop_date ASC, w.workshop_id DESC LIMIT 1`
+       WHERE w.workshop_date > UTC_TIMESTAMP()
+       ORDER BY w.workshop_date ASC, w.workshop_id DESC LIMIT 1 FOR UPDATE`
     );
     if (Number(currentRows[0]?.workshop_id) !== normalizedWorkshopId) {
-      const [[selectedWorkshop]] = await connection.query(
-        `SELECT w.workshop_id
-         FROM workshops w
-         JOIN workshop_modules wm ON wm.workshop_id = w.workshop_id
-         WHERE w.workshop_id = ? AND w.workshop_date > NOW()
-           AND wm.workshop_module_status = 'open'
-         LIMIT 1`,
-        [normalizedWorkshopId]
-      );
-      if (!selectedWorkshop) {
-        return res.status(409).json({ error: 'Only upcoming public workshops accept preview responses.' });
-      }
+      return res.status(409).json({ error: 'Only the current workshop accepts preview responses.' });
     }
 
     const seenPromptIds = new Set();
@@ -628,7 +664,9 @@ homepageRouter.post('/responses', responseLimiter, async (req, res) => {
       if (!Number.isInteger(promptId) || promptId <= 0 || response.content == null || seenPromptIds.has(promptId)) {
         return res.status(400).json({ error: 'Each response must identify a distinct prompt and include content.' });
       }
-      const prompt = await getPromptContext(connection, promptId);
+      await db.query(`SELECT wm.workshop_module_id FROM workshop_modules wm JOIN workshop_prompts wp
+        ON wp.workshop_module_id = wm.workshop_module_id WHERE wp.workshop_prompt_id = ? FOR UPDATE`, [promptId]);
+      const prompt = await getPromptContext(db, promptId, true);
       if (!prompt || Number(prompt.workshopId) !== normalizedWorkshopId
           || (response.moduleId != null && Number(response.moduleId) !== Number(prompt.moduleId))) {
         return res.status(400).json({ error: 'A response does not belong to this workshop.' });
@@ -641,8 +679,8 @@ homepageRouter.post('/responses', responseLimiter, async (req, res) => {
     }
 
     // 1. Check if user with this email already exists
-    const [existingRows] = await connection.query(
-      'SELECT user_id, user_type FROM users WHERE email = ? LIMIT 1',
+    const [existingRows] = await db.query(
+      'SELECT user_id, user_type FROM users WHERE email = ? LIMIT 1 FOR UPDATE',
       [recipientEmail]
     );
 
@@ -676,7 +714,7 @@ homepageRouter.post('/responses', responseLimiter, async (req, res) => {
       const guestUsername = `guest_${randomUUID().slice(0, 8)}`;
       const tempPassword = await bcrypt.hash(randomUUID(), SALT_ROUNDS);
 
-      const [insertResult] = await connection.query(
+      const [insertResult] = await db.query(
         `INSERT INTO users (username, email, first_name, last_name, user_password, user_type, user_phone)
          VALUES (?, ?, ?, ?, ?, 'guest', '0000000000')`,
         [guestUsername, recipientEmail, emailPrefix, '', tempPassword]
@@ -694,7 +732,7 @@ homepageRouter.post('/responses', responseLimiter, async (req, res) => {
       const { promptId, templateId, content } = r;
 
       // Check for existing response from this user for this prompt
-      const [dupCheck] = await connection.query(
+      const [dupCheck] = await db.query(
         'SELECT 1 FROM workshop_responses WHERE user_id = ? AND workshop_prompt_id = ? LIMIT 1',
         [userId, promptId]
       );
@@ -706,35 +744,48 @@ homepageRouter.post('/responses', responseLimiter, async (req, res) => {
       const contentStr = typeof content === 'string' ? content : JSON.stringify(content);
       const autoAccept = [1, 3, 6, 7, 9].includes(Number(templateId)) ? 1 : 0;
 
-      await connection.query(
+      await db.query(
         `INSERT INTO workshop_responses
-          (user_id, workshop_prompt_id, workshop_response_content, workshop_response_acceptance)
-         VALUES (?, ?, ?, ?)`,
-        [userId, promptId, contentStr, autoAccept]
+          (user_id, workshop_prompt_id, workshop_response_content,
+           workshop_response_acceptance, moderation_status)
+         VALUES (?, ?, ?, ?, ?)`,
+        [userId, promptId, contentStr, autoAccept, autoAccept ? 'approved' : 'pending']
       );
       insertedCount++;
       savedPromptIds.push(promptId);
     }
 
+    if (insertedCount > 0) await recordActivity(db, {
+      eventType: 'guest.responses_saved', actorKind: 'guest', actorUserId: userId,
+      userId, workshopId: normalizedWorkshopId, requestId: req.requestId,
+      metadata: { savedCount: insertedCount },
+    });
     // 4. Check if guest has completed all prompts → auto-RSVP
     let rsvpResult = null;
     if (validatedResponses.length > 0) {
       try {
         rsvpResult = await ensureWorkshopRsvpForCompletedPrompts({
-          connection,
+          connection: db,
+          inTransaction: true,
+          requestId: req.requestId,
           notificationQueue,
           userId,
           workshopId: normalizedWorkshopId,
           notifyOnCreate: false,
         });
-        if (rsvpResult.created) {
-          console.log(`[homepage] auto-rsvp created: userId=${userId}, workshopId=${workshopId}`);
-        }
       } catch (rsvpErr) {
         console.error('RSVP check error:', rsvpErr.message);
         throw rsvpErr;
       }
     }
+
+    const reminder = await saveGuestReminderChoice(db, {
+      userId, workshopId: normalizedWorkshopId, optedIn: reminderOptIn, completed: Boolean(rsvpResult?.eligible),
+    });
+    await db.commit();
+    committed = true;
+    db.release();
+    db = null;
 
     // 5. Enqueue registration invite email
     if (insertedCount > 0 || rsvpResult?.created) {
@@ -745,13 +796,16 @@ homepageRouter.post('/responses', responseLimiter, async (req, res) => {
           workshopId: normalizedWorkshopId,
           rsvpEarned: Boolean(rsvpResult?.eligible),
         });
-        console.log(`[queue] enqueued: queue=notification, jobName=guestRegistrationInvite, userId=${userId}`);
+
       } catch (notifErr) {
         console.error('Failed to enqueue guestRegistrationInvite:', notifErr.message);
       }
     }
 
-    console.log(`[homepage] guest responses: email=${recipientEmail}, userId=${userId}, status=${statusLabel}, insertedCount=${insertedCount}`);
+    try { await enqueueGuestReminder(notificationQueue, reminder, userId, normalizedWorkshopId); }
+    catch { console.error('Failed to enqueue guest workshop reminder'); }
+
+    console.log(`[homepage] guest responses: userId=${userId}, status=${statusLabel}, insertedCount=${insertedCount}`);
     return res.status(201).json({
       status: statusLabel,
       userId,
@@ -759,6 +813,7 @@ homepageRouter.post('/responses', responseLimiter, async (req, res) => {
       savedPromptIds,
       skippedPromptIds,
       rsvpEarned: Boolean(rsvpResult?.eligible),
+      reminderOptIn: reminderEnabled(reminder),
       message: insertedCount === 0
         ? 'These responses were already saved.'
         : statusLabel === 'created'
@@ -766,8 +821,12 @@ homepageRouter.post('/responses', responseLimiter, async (req, res) => {
         : 'Additional responses saved to your guest account.',
     });
   } catch (error) {
-    console.error('Homepage responses error:', error);
-    return res.status(500).json({ error: 'Internal Server Error' });
+    console.error('[homepage] guest save failed', { requestId: req.requestId });
+    return res.status(500).json({ error: 'Internal Server Error', requestId: req.requestId });
+  } finally {
+    if (db) {
+      try { if (!committed) await db.rollback(); } finally { db.release(); }
+    }
   }
 });
 

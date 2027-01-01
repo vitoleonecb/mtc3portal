@@ -25,6 +25,9 @@
 .tr-a-walk .tr-armB,.tr-a-carry .tr-armB{animation:tr-swing .9s ease-in-out infinite alternate}
 .tr-a-walk .tr-armF,.tr-a-carry .tr-armF{animation:tr-swing .9s ease-in-out infinite alternate-reverse}
 .tr-a-carry .tr-prop{animation:tr-wob .9s ease-in-out infinite alternate}
+.tr-a-carry:is([data-troupe="sprout"],[data-troupe="shade"],[data-troupe="brio"],[data-troupe="opal"],[data-troupe="wick"],[data-troupe="mott"]) :is(.tr-armB,.tr-armF,.tr-head,.tr-prop){animation:none}
+.tr-a-walk[data-troupe="sprout"] :is(.tr-legL,.tr-legR,.tr-head,.tr-armB,.tr-armF){animation-duration:1.286s}
+.tr-a-walk[data-troupe="sprout"] .tr-root{animation-duration:.643s}
 @keyframes tr-kickL{0%,50%,100%{transform:none}25%{transform:rotate(11deg)}}
 @keyframes tr-kickR{0%,50%,100%{transform:none}75%{transform:rotate(-11deg)}}
 @keyframes tr-bob{to{transform:translateY(-5px)}}
@@ -51,12 +54,62 @@
 @keyframes tr-hop{0%,85%,100%{transform:none}12%{transform:scaleY(.9)}40%{transform:translateY(-28px) scaleY(1.04)}62%{transform:none}70%{transform:scaleY(.94)}}
 
 /* rehearse */
-.tr-a-rehearse .tr-head{animation:tr-declaim 2.4s ease-in-out infinite}
-.tr-a-rehearse .tr-body{animation:tr-lean 2.4s ease-in-out infinite}
-.tr-a-rehearse .tr-armB{animation:tr-gesture 2.4s ease-in-out infinite}
-@keyframes tr-declaim{0%,100%{transform:none}20%{transform:rotate(-12deg)}45%{transform:rotate(6deg)}65%{transform:rotate(-8deg)}}
-@keyframes tr-lean{0%,100%{transform:none}25%,60%{transform:rotate(4deg)}}
-@keyframes tr-gesture{0%,100%{transform:none}20%,50%{transform:rotate(calc(var(--tr-wd,1)*22deg))}}
+.tr-a-rehearse :is(.tr-root,.tr-legs,.tr-legL,.tr-legR,.tr-body,.tr-head,.tr-armB,.tr-armF,.tr-eye){
+  animation-duration:var(--tr-rh-time);animation-timing-function:ease-in-out;
+  animation-iteration-count:infinite;animation-fill-mode:both
+}
+.tr-a-rehearse .tr-root{animation-name:var(--tr-rh-root,none)}
+.tr-a-rehearse .tr-legs{animation-name:var(--tr-rh-legs,none)}
+.tr-a-rehearse .tr-legL{animation-name:var(--tr-rh-legL,none)}
+.tr-a-rehearse .tr-legR{animation-name:var(--tr-rh-legR,none)}
+.tr-a-rehearse .tr-body{animation-name:var(--tr-rh-body,none)}
+.tr-a-rehearse .tr-head{animation-name:var(--tr-rh-head,none)}
+.tr-a-rehearse .tr-armB{animation-name:var(--tr-rh-armB,none)}
+.tr-a-rehearse .tr-armF{animation-name:var(--tr-rh-armF,none)}
+.tr-a-rehearse .tr-eye{animation-name:var(--tr-rh-eye,none);transform-box:fill-box;transform-origin:center}
+
+/* Each score is one complete phrase, with pauses and a return to the opening pose. */
+.tr-a-rehearse[data-troupe="sprout"]{--tr-rh-time:7.4s;--tr-rh-body:tr-rh-bow;--tr-rh-head:tr-rh-peek;--tr-rh-armB:tr-rh-open;--tr-rh-armF:tr-rh-fold;--tr-rh-legs:tr-rh-squat;--tr-rh-eye:tr-rh-dart}
+.tr-a-rehearse[data-troupe="ember"]{--tr-rh-time:5.8s;--tr-rh-root:tr-rh-jump;--tr-rh-head:tr-rh-scan;--tr-rh-armB:tr-rh-punch;--tr-rh-armF:tr-rh-reach;--tr-rh-legL:tr-rh-step;--tr-rh-legR:tr-rh-backstep}
+.tr-a-rehearse[data-troupe="shade"]{--tr-rh-time:9.1s;--tr-rh-root:tr-rh-creep;--tr-rh-body:tr-rh-cower;--tr-rh-head:tr-rh-peek;--tr-rh-armB:tr-rh-fold;--tr-rh-armF:tr-rh-reach;--tr-rh-eye:tr-rh-pop}
+.tr-a-rehearse[data-troupe="amber"]{--tr-rh-time:6.6s;--tr-rh-body:tr-rh-conduct;--tr-rh-head:tr-rh-nod;--tr-rh-armB:tr-rh-beat;--tr-rh-armF:tr-rh-open;--tr-rh-legR:tr-rh-step}
+.tr-a-rehearse[data-troupe="wick"]{--tr-rh-time:8.2s;--tr-rh-root:tr-rh-sidestep;--tr-rh-body:tr-rh-bow;--tr-rh-head:tr-rh-scan;--tr-rh-armB:tr-rh-reach;--tr-rh-armF:tr-rh-fold;--tr-rh-legL:tr-rh-backstep}
+.tr-a-rehearse[data-troupe="cue"]{--tr-rh-time:6.9s;--tr-rh-body:tr-rh-squatbody;--tr-rh-legs:tr-rh-squat;--tr-rh-head:tr-rh-recoil;--tr-rh-armB:tr-rh-open;--tr-rh-armF:tr-rh-punch;--tr-rh-eye:tr-rh-rise}
+.tr-a-rehearse[data-troupe="brio"]{--tr-rh-time:7.7s;--tr-rh-body:tr-rh-chest;--tr-rh-head:tr-rh-nod;--tr-rh-armB:tr-rh-flex;--tr-rh-armF:tr-rh-fold;--tr-rh-legR:tr-rh-step}
+.tr-a-rehearse[data-troupe="fern"]{--tr-rh-time:9.7s;--tr-rh-root:tr-rh-creep;--tr-rh-body:tr-rh-conduct;--tr-rh-head:tr-rh-scan;--tr-rh-armB:tr-rh-beat;--tr-rh-armF:tr-rh-reach;--tr-rh-eye:tr-rh-dart}
+.tr-a-rehearse[data-troupe="tally"]{--tr-rh-time:8.5s;--tr-rh-root:tr-rh-jump;--tr-rh-body:tr-rh-squatbody;--tr-rh-legs:tr-rh-squat;--tr-rh-head:tr-rh-spin;--tr-rh-armB:tr-rh-fold;--tr-rh-armF:tr-rh-open;--tr-rh-eye:tr-rh-pop}
+.tr-a-rehearse[data-troupe="rook"]{--tr-rh-time:7.2s;--tr-rh-root:tr-rh-sidestep;--tr-rh-body:tr-rh-chest;--tr-rh-head:tr-rh-recoil;--tr-rh-armB:tr-rh-punch;--tr-rh-armF:tr-rh-flex;--tr-rh-legL:tr-rh-step}
+.tr-a-rehearse[data-troupe="juno"]{--tr-rh-time:10.2s;--tr-rh-body:tr-rh-bow;--tr-rh-head:tr-rh-spin;--tr-rh-armB:tr-rh-open;--tr-rh-armF:tr-rh-reach;--tr-rh-legL:tr-rh-backstep;--tr-rh-eye:tr-rh-rise}
+.tr-a-rehearse[data-troupe="mott"]{--tr-rh-time:6.3s;--tr-rh-root:tr-rh-jump;--tr-rh-body:tr-rh-chest;--tr-rh-head:tr-rh-peek;--tr-rh-armB:tr-rh-flex;--tr-rh-armF:tr-rh-punch;--tr-rh-legR:tr-rh-backstep}
+.tr-a-rehearse[data-troupe="lark"]{--tr-rh-time:8.9s;--tr-rh-root:tr-rh-creep;--tr-rh-body:tr-rh-cower;--tr-rh-head:tr-rh-nod;--tr-rh-armB:tr-rh-reach;--tr-rh-armF:tr-rh-beat;--tr-rh-legs:tr-rh-squat;--tr-rh-eye:tr-rh-pop}
+.tr-a-rehearse[data-troupe="opal"]{--tr-rh-time:7.9s;--tr-rh-root:tr-rh-sidestep;--tr-rh-body:tr-rh-conduct;--tr-rh-head:tr-rh-recoil;--tr-rh-armB:tr-rh-fold;--tr-rh-armF:tr-rh-open;--tr-rh-legL:tr-rh-step;--tr-rh-eye:tr-rh-rise}
+.tr-a-rehearse[data-troupe="pip"]{--tr-rh-time:5.5s;--tr-rh-root:tr-rh-jump;--tr-rh-body:tr-rh-cower;--tr-rh-head:tr-rh-peek;--tr-rh-armB:tr-rh-beat;--tr-rh-armF:tr-rh-reach;--tr-rh-legL:tr-rh-step;--tr-rh-legR:tr-rh-backstep;--tr-rh-eye:tr-rh-dart}
+
+@keyframes tr-rh-jump{0%,18%,37%,60%,100%{transform:none}25%{transform:translateY(-14px)}48%{transform:translateY(-25px)}67%{transform:translateY(-5px)}}
+@keyframes tr-rh-creep{0%,15%,100%{transform:none}29%,48%{transform:translate(-7px,5px)}65%,78%{transform:translate(5px,-4px)}}
+@keyframes tr-rh-sidestep{0%,17%,100%{transform:none}33%,48%{transform:translateX(12px)}65%,79%{transform:translateX(-9px)}}
+@keyframes tr-rh-squat{0%,27%,76%,100%{transform:none}39%,60%{transform:scale(1.18,.65)}68%{transform:scale(1.09,.83)}}
+@keyframes tr-rh-step{0%,19%,63%,100%{transform:none}29%,47%{transform:rotate(17deg)}77%,84%{transform:rotate(-8deg)}}
+@keyframes tr-rh-backstep{0%,19%,63%,100%{transform:none}29%,47%{transform:rotate(-14deg)}77%,84%{transform:rotate(10deg)}}
+@keyframes tr-rh-bow{0%,16%,100%{transform:none}29%,50%{transform:rotate(11deg)}66%,79%{transform:rotate(-5deg)}}
+@keyframes tr-rh-cower{0%,19%,100%{transform:none}29%,48%{transform:rotate(-12deg) translateY(7px)}65%,77%{transform:rotate(7deg)}}
+@keyframes tr-rh-conduct{0%,15%,100%{transform:none}25%,45%{transform:rotate(-8deg)}56%,70%{transform:rotate(10deg)}81%{transform:rotate(-4deg)}}
+@keyframes tr-rh-squatbody{0%,27%,76%,100%{transform:none}39%,60%{transform:translateY(var(--tr-sq)) rotate(7deg)}68%{transform:translateY(calc(var(--tr-sq) * .5))}}
+@keyframes tr-rh-chest{0%,19%,100%{transform:none}29%,47%{transform:rotate(-7deg) scaleX(1.06)}64%,78%{transform:rotate(6deg) scaleX(.97)}}
+@keyframes tr-rh-peek{0%,17%,100%{transform:none}29%,47%{transform:rotate(-18deg)}60%,76%{transform:rotate(10deg)}}
+@keyframes tr-rh-scan{0%,15%,100%{transform:none}28%,42%{transform:rotate(16deg)}54%,69%{transform:rotate(-13deg)}82%{transform:rotate(5deg)}}
+@keyframes tr-rh-nod{0%,15%,100%{transform:none}23%,34%{transform:rotate(-10deg)}43%,53%{transform:rotate(9deg)}68%,78%{transform:rotate(-5deg)}}
+@keyframes tr-rh-recoil{0%,18%,100%{transform:none}29%,44%{transform:rotate(20deg)}53%,70%{transform:rotate(-9deg)}}
+@keyframes tr-rh-spin{0%,24%{transform:none}58%,86%,100%{transform:rotate(360deg)}}
+@keyframes tr-rh-open{0%,17%,100%{transform:none}28%{transform:rotate(calc(var(--tr-wd,1)*-58deg))}44%,68%{transform:rotate(calc(var(--tr-wd,1)*85deg))}79%{transform:rotate(calc(var(--tr-wd,1)*28deg))}}
+@keyframes tr-rh-fold{0%,16%,100%{transform:none}27%,46%{transform:rotate(calc(var(--tr-wd,1)*-72deg))}64%,78%{transform:rotate(calc(var(--tr-wd,1)*-19deg))}}
+@keyframes tr-rh-reach{0%,19%,100%{transform:none}31%,51%{transform:rotate(calc(var(--tr-wd,1)*130deg))}67%,79%{transform:rotate(calc(var(--tr-wd,1)*57deg))}}
+@keyframes tr-rh-punch{0%,17%,100%{transform:none}29%{transform:rotate(calc(var(--tr-wd,1)*-42deg))}39%,54%{transform:rotate(calc(var(--tr-wd,1)*78deg))}70%,79%{transform:rotate(calc(var(--tr-wd,1)*-12deg))}}
+@keyframes tr-rh-beat{0%,16%,100%{transform:none}25%,35%{transform:rotate(calc(var(--tr-wd,1)*94deg))}42%{transform:rotate(calc(var(--tr-wd,1)*43deg))}49%,62%{transform:rotate(calc(var(--tr-wd,1)*104deg))}70%,80%{transform:rotate(calc(var(--tr-wd,1)*20deg))}}
+@keyframes tr-rh-flex{0%,20%,100%{transform:none}33%,59%{transform:rotate(calc(var(--tr-wd,1)*112deg))}70%,80%{transform:rotate(calc(var(--tr-wd,1)*72deg))}}
+@keyframes tr-rh-dart{0%,16%,100%{transform:none}27%,44%{transform:translate(5px,-3px)}58%,77%{transform:translate(-5px,3px)}}
+@keyframes tr-rh-rise{0%,21%,100%{transform:none}32%,54%{transform:translateY(-8px)}68%,79%{transform:translateY(4px)}}
+@keyframes tr-rh-pop{0%,28%,69%,100%{transform:none}40%,56%{transform:translate(-17px,-20px)}78%{transform:translateY(-3px)}}
 
 /* hands up */
 .tr-a-raise .tr-arm{transform:rotate(calc(var(--tr-wd,1)*160deg));animation:tr-pump .8s ease-in-out infinite alternate}
@@ -74,9 +127,13 @@
 @keyframes tr-sqA{0%,100%{transform:none}40%,65%{transform:rotate(calc(var(--tr-fc,1)*-70deg))}}
 
 /* sit (chair drawn by the script) */
+.tr-a-sit:is([data-troupe="mott"],[data-troupe="cue"],[data-troupe="tally"],[data-troupe="amber"]){--tr-seat-lift:20px}
+.tr-a-sit:is([data-troupe="amber"],[data-troupe="cue"]){--tr-seat-lift:25px}
+.tr-a-sit:is([data-troupe="cue"],[data-troupe="tally"]){--tr-seat-forward:18px}
 .tr-a-sit .tr-body{transform:translateY(var(--tr-st))}
-.tr-a-sit .tr-lap{transform:translateY(var(--tr-st)) rotate(calc(var(--tr-fc,1)*-80deg)) scaleY(.66);animation:tr-dangle 2.8s ease-in-out infinite alternate}
-@keyframes tr-dangle{to{transform:translateY(var(--tr-st)) rotate(calc(var(--tr-fc,1)*-68deg)) scaleY(.66)}}
+/* Lift the lap into the seated torso so the thighs overlap the chair seat. */
+.tr-a-sit .tr-lap{transform:translateX(calc(var(--tr-fc,1) * var(--tr-seat-forward,0px))) translateY(calc(var(--tr-st) - var(--tr-seat-lift,10px))) rotate(calc(var(--tr-fc,1)*-80deg)) scaleY(.66);animation:tr-dangle 2.8s ease-in-out infinite alternate}
+@keyframes tr-dangle{to{transform:translateX(calc(var(--tr-fc,1) * var(--tr-seat-forward,0px))) translateY(calc(var(--tr-st) - var(--tr-seat-lift,10px))) rotate(calc(var(--tr-fc,1)*-68deg)) scaleY(.66)}}
 .tr-a-sit .tr-arm{transform:rotate(calc(var(--tr-fc,1)*-25deg))}
 .tr-a-sit .tr-head{animation:tr-nod 3s ease-in-out infinite alternate}
 .tr-a-sit .tr-legR{animation:tr-kickR 2.8s ease-in-out infinite}
@@ -85,7 +142,6 @@
 .tr-a-write .tr-armF{transform:rotate(calc(var(--tr-fc,1)*-38deg));animation:tr-scrib .5s ease-in-out infinite}
 @keyframes tr-scrib{0%,100%{transform:rotate(calc(var(--tr-fc,1)*-38deg))}25%{transform:rotate(calc(var(--tr-fc,1)*-33deg))}50%{transform:rotate(calc(var(--tr-fc,1)*-40deg))}75%{transform:rotate(calc(var(--tr-fc,1)*-35deg))}}
 .tr-a-write .tr-armB{transform:rotate(calc(var(--tr-fc,1)*-30deg))}
-.tr-a-write .tr-head{transform:rotate(calc(var(--tr-fc,1)*8deg))}
 .tr-a-write .tr-body{animation:tr-sway 4s ease-in-out infinite alternate}
 .tr-a-write .tr-scrawl{stroke-dasharray:20;animation:tr-scrawl 3s linear infinite}
 @keyframes tr-scrawl{from{stroke-dashoffset:20}to{stroke-dashoffset:0}}
@@ -99,8 +155,150 @@
 .tr-a-climb .tr-armF{transform:rotate(calc(var(--tr-wd,1)*150deg));animation:tr-reach .8s ease-in-out infinite alternate-reverse}
 @keyframes tr-reach{from{transform:rotate(calc(var(--tr-wd,1)*168deg))}to{transform:rotate(calc(var(--tr-wd,1)*122deg))}}
 
+/* Stage work: one shared clock keeps hands and props together. */
+.tr-a-place{--tr-work-time:8s}
+.tr-a-place .tr-work-arm{animation:tr-place-hands var(--tr-work-time) ease-in-out infinite}
+.tr-a-place .tr-work-box{animation:tr-place-box var(--tr-work-time) ease-in-out infinite}
+@keyframes tr-place-hands{
+  0%,10%,100%{d:var(--tr-hand-rest)}
+  25%,92%{d:var(--tr-hand-low)}
+  40%,80%{d:var(--tr-hand-lift)}
+  55%,70%{d:var(--tr-hand-place)}
+}
+@keyframes tr-place-box{
+  0%,25%,92%,100%{transform:translate(0,0)}
+  40%,80%{transform:translate(var(--tr-lift-x),var(--tr-lift-y))}
+  55%,70%{transform:translate(var(--tr-place-x),var(--tr-place-y))}
+}
+.tr-a-place .tr-body{animation:tr-place-bend var(--tr-work-time) ease-in-out infinite}
+.tr-a-place .tr-legs{animation:tr-place-crouch var(--tr-work-time) ease-in-out infinite}
+.tr-a-place .tr-head{animation:tr-place-look var(--tr-work-time) ease-in-out infinite}
+@keyframes tr-place-bend{
+  0%,10%,55%,70%,100%{transform:translateY(0) rotate(0deg)}
+  25%,92%{transform:translateY(var(--tr-pick-drop)) rotate(22deg)}
+  40%,80%{transform:translateY(var(--tr-lift-drop)) rotate(7deg)}
+}
+@keyframes tr-place-crouch{
+  0%,10%,55%,70%,100%{transform:scaleY(1)}
+  25%,92%{transform:scaleY(.78)}
+  40%,80%{transform:scaleY(.93)}
+}
+@keyframes tr-place-look{
+  0%,10%,55%,70%,100%{transform:rotate(0deg)}
+  25%,92%{transform:rotate(9deg)}
+  40%,80%{transform:rotate(3deg)}
+}
+@keyframes tr-work-look{0%,100%{transform:none}22%,35%{transform:rotate(12deg)}55%,70%{transform:rotate(-5deg)}}
+.tr-a-cart{--tr-cart-step:1.8s}
+.tr-a-cart .tr-body{transform:translateY(2px) rotate(-14deg);animation:tr-cart-haul var(--tr-cart-step) ease-in-out infinite}
+.tr-a-cart .tr-work-arm{animation:tr-cart-arms var(--tr-cart-step) ease-in-out infinite}
+.tr-a-cart .tr-legL{animation:tr-cart-stepL var(--tr-cart-step) ease-in-out infinite}
+.tr-a-cart .tr-legR{animation:tr-cart-stepR var(--tr-cart-step) ease-in-out infinite}
+.tr-a-cart .tr-head{transform:rotate(5deg);animation:tr-cart-effort var(--tr-cart-step) ease-in-out infinite}
+.tr-cart-wheel{animation:tr-cart-roll 3.6s linear infinite}
+@keyframes tr-cart-haul{
+  0%,8%,48%,58%,98%,100%{transform:translateY(2px) rotate(-14deg)}
+  25%,75%{transform:translateY(-2px) rotate(-10deg)}
+}
+@keyframes tr-cart-arms{
+  0%,8%,48%,58%,98%,100%{d:var(--tr-hand-rest)}
+  25%,75%{d:var(--tr-hand-low)}
+}
+@keyframes tr-cart-stepL{
+  0%,8%,48%,58%,98%,100%{transform:rotate(0deg)}
+  25%{transform:rotate(-17deg)}
+  75%{transform:rotate(8deg)}
+}
+@keyframes tr-cart-stepR{
+  0%,8%,48%,58%,98%,100%{transform:rotate(0deg)}
+  25%{transform:rotate(8deg)}
+  75%{transform:rotate(-17deg)}
+}
+@keyframes tr-cart-effort{
+  0%,8%,48%,58%,98%,100%{transform:rotate(5deg)}
+  25%,75%{transform:rotate(2deg)}
+}
+@keyframes tr-cart-roll{to{transform:rotate(360deg)}}
+.tr-a-strike{--tr-strike-time:5.6s}
+.tr-a-strike .tr-body{animation:tr-strike-body var(--tr-strike-time) ease-in-out infinite}
+.tr-a-strike .tr-head{animation:tr-strike-nod var(--tr-strike-time) ease-in-out infinite}
+.tr-a-strike .tr-work-arm{animation:tr-strike-arms var(--tr-strike-time) ease-in-out infinite}
+.tr-work-hammer{animation:tr-hammer var(--tr-strike-time) ease-in-out infinite}
+.tr-hammer-grip{animation:tr-hammer-grip var(--tr-strike-time) ease-in-out infinite}
+.tr-strike-impact{opacity:0;animation:tr-impact var(--tr-strike-time) linear infinite}
+.tr-bench-piece{animation:tr-bench-fall var(--tr-strike-time) ease-in infinite}
+@keyframes tr-strike-body{0%,10%,38%,72%,100%{transform:rotate(0deg)}22%,48%{transform:rotate(-12deg)}29%,55%,60%{transform:rotate(14deg)}}
+@keyframes tr-strike-arms{0%,10%,38%,72%,100%{d:var(--tr-hand-rest)}22%,48%{d:var(--tr-hand-low)}29%,55%,60%{d:var(--tr-hand-lift)}}
+@keyframes tr-hammer-grip{0%,10%,29%,38%,55%,60%,72%,100%{transform:translate(0,0)}22%,48%{transform:translate(-20px,-18px)}}
+@keyframes tr-hammer{0%,10%,38%,72%,100%{transform:rotate(10deg)}22%,48%{transform:rotate(-35deg)}29%,55%,60%{transform:rotate(90deg)}}
+@keyframes tr-impact{0%,28%,33%,54%,59%,100%{opacity:0}29%,31%,55%,57%{opacity:1}}
+@keyframes tr-strike-nod{0%,22%,48%,72%,100%{transform:none}29%,55%,60%{transform:rotate(7deg)}}
+@keyframes tr-bench-fall{
+  0%,55%{transform:translate(0,0) rotate(0deg);opacity:1}
+  74%,92%{transform:translate(var(--tr-fall-x),var(--tr-fall-y)) rotate(var(--tr-fall-turn));opacity:1}
+  97%{transform:translate(var(--tr-fall-x),var(--tr-fall-y)) rotate(var(--tr-fall-turn));opacity:0}
+  98%,99%{transform:translate(0,0) rotate(0deg);opacity:0}
+  100%{transform:translate(0,0) rotate(0deg);opacity:1}
+}
+.tr-work-broom{animation:tr-broom 4.6s ease-in-out infinite}
+.tr-sweep-dust{opacity:0;animation:tr-dust 4.6s ease-in-out infinite}
+.tr-a-sweep .tr-body{animation:tr-sweep-body 4.6s ease-in-out infinite}
+.tr-a-sweep .tr-legs{animation:tr-sweep-weight 4.6s ease-in-out infinite}
+.tr-a-sweep .tr-work-arm{animation:tr-sweep-arms 4.6s ease-in-out infinite}
+.tr-a-sweep .tr-head{animation:tr-sweep-head 4.6s ease-in-out infinite}
+@keyframes tr-sweep-body{
+  0%,15%,100%{transform:translateX(5px) rotate(6deg)}
+  40%,56%{transform:translateX(-5px) rotate(-7deg)}
+  75%{transform:translateX(2px) rotate(3deg)}
+}
+@keyframes tr-sweep-weight{
+  0%,15%,100%{transform:skewX(calc(-1 * var(--tr-sweep-skew)))}
+  40%,56%{transform:skewX(var(--tr-sweep-skew))}
+  75%{transform:skewX(calc(-1 * var(--tr-sweep-small)))}
+}
+@keyframes tr-sweep-arms{
+  0%,15%,100%{d:var(--tr-hand-rest)}
+  40%,56%{d:var(--tr-hand-low)}
+  75%{d:var(--tr-hand-lift)}
+}
+@keyframes tr-sweep-head{
+  0%,15%,100%{transform:rotate(-3deg)}
+  40%,56%{transform:rotate(4deg)}
+  75%{transform:rotate(-1deg)}
+}
+@keyframes tr-broom{0%,15%,100%{transform:rotate(-10deg)}40%,56%{transform:rotate(12deg)}75%{transform:rotate(-5deg)}}
+@keyframes tr-dust{0%,20%,70%,100%{opacity:0;transform:none}43%,55%{opacity:.8;transform:translateX(12px)}}
+
+/* Lift a stage light, fasten its clamp, and step back to check it. */
+.tr-a-hang{--tr-hang-time:7.8s}
+.tr-a-hang .tr-work-arm{animation:tr-hang-arms var(--tr-hang-time) ease-in-out infinite}
+.tr-a-hang .tr-body{animation:tr-hang-reach var(--tr-hang-time) ease-in-out infinite}
+.tr-a-hang .tr-legs{animation:tr-hang-toes var(--tr-hang-time) ease-in-out infinite}
+.tr-a-hang .tr-head{animation:tr-hang-look var(--tr-hang-time) ease-in-out infinite}
+.tr-hang-light{animation:tr-hang-light var(--tr-hang-time) ease-in-out infinite}
+.tr-light-beam{opacity:0;animation:tr-light-on var(--tr-hang-time) ease-in-out infinite}
+@keyframes tr-hang-arms{
+  0%,10%,100%{d:var(--tr-hand-rest)}
+  30%,35%{d:var(--tr-hand-low)}
+  44%,58%{d:var(--tr-hand-lift)}
+  72%,90%{d:var(--tr-hand-place)}
+}
+@keyframes tr-hang-reach{0%,10%,72%,100%{transform:translateY(0)}30%,58%{transform:translateY(-5px)}}
+@keyframes tr-hang-toes{0%,10%,72%,100%{transform:scaleY(1)}30%,58%{transform:scaleY(var(--tr-light-stretch))}}
+@keyframes tr-hang-look{0%,100%{transform:none}30%,58%{transform:rotate(-10deg)}72%,90%{transform:rotate(-6deg)}}
+@keyframes tr-hang-light{
+  0%,10%{transform:translateY(0);opacity:1}
+  30%,90%{transform:translateY(var(--tr-light-rise));opacity:1}
+  96%{transform:translateY(var(--tr-light-rise));opacity:0}
+  97%,99%{transform:translateY(0);opacity:0}
+  100%{transform:translateY(0);opacity:1}
+}
+@keyframes tr-light-on{0%,60%,96%,100%{opacity:0}72%,90%{opacity:.24}}
+
 /* ---------- reduced motion: everything holds still, walkers park ---------- */
 @media (prefers-reduced-motion:reduce){
   .tr-fig *,.tr-walker{animation:none!important}
+  .tr-a-sweep .tr-body{transform:translateX(5px) rotate(6deg)}
+  .tr-a-sweep .tr-legs{transform:skewX(calc(-1 * var(--tr-sweep-skew)))}
   .tr-walker{left:var(--tr-rest,40%)}
 }

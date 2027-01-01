@@ -1,6 +1,6 @@
 import express from 'express';
 import { authenticateToken, authenticateTokenAdmin, connection } from './app.js';
-import { canViewWorkshopMaterials } from './services/workshopAccessPolicy.js';
+import { canEditWorkshopMaterials, canViewWorkshopMaterials } from './services/workshopAccessPolicy.js';
 
 export const materialsRouter = express.Router();
 
@@ -21,8 +21,8 @@ materialsRouter.get('/workshops/:workshopid', authenticateToken, async (req, res
       return res.status(403).json({ error: 'Create an account to view workshop materials.' });
     }
 
-    if (!await canViewWorkshopMaterials(connection, workshopid, req.user.is_admin)) {
-      return res.status(403).json({ error: 'Materials are available after the workshop is completed.' });
+    if (!await canViewWorkshopMaterials(connection, workshopid)) {
+      return res.status(403).json({ error: 'Materials are being prepared, check back shortly.' });
     }
 
     const where = ['workshop_id = ?'];
@@ -48,6 +48,25 @@ materialsRouter.get('/workshops/:workshopid', authenticateToken, async (req, res
   }
 });
 
+// The editor is admin-only and opens once every module has reached processing.
+materialsRouter.get('/workshops/:workshopid/editor', authenticateTokenAdmin, async (req, res) => {
+  try {
+    const { workshopid } = req.params;
+    if (!await canEditWorkshopMaterials(connection, workshopid)) {
+      return res.status(403).json({ error: 'Materials cannot be prepared while a module is pending or open.' });
+    }
+    const [rows] = await connection.query(
+      `SELECT material_id, workshop_id, material_type, title, content_json, created_at, updated_at
+       FROM workshop_materials WHERE workshop_id = ? ORDER BY created_at ASC, material_id ASC`,
+      [workshopid]
+    );
+    return res.status(200).json(rows);
+  } catch (error) {
+    console.error('GET /materials/workshops/:workshopid/editor error:', error);
+    return res.status(500).json({ error: 'Internal Server Error' });
+  }
+});
+
 // GET all script materials across all workshops (for cross-workshop
 // breakdowns such as beats). Admin-only.
 materialsRouter.get('/scripts', authenticateTokenAdmin, async (_req, res) => {
@@ -62,6 +81,12 @@ materialsRouter.get('/scripts', authenticateTokenAdmin, async (_req, res) => {
          FROM workshop_materials m
          JOIN workshops w ON w.workshop_id = m.workshop_id
         WHERE m.material_type = 'script'
+          AND EXISTS (SELECT 1 FROM workshop_modules wm WHERE wm.workshop_id = m.workshop_id)
+          AND NOT EXISTS (
+            SELECT 1 FROM workshop_modules wm
+            WHERE wm.workshop_id = m.workshop_id
+              AND wm.workshop_module_status NOT IN ('processing', 'completed')
+          )
         ORDER BY w.workshop_date ASC, m.created_at ASC, m.material_id ASC`
     );
 
@@ -81,6 +106,9 @@ materialsRouter.post('/workshops/:workshopid', authenticateTokenAdmin, async (re
     const materials = Array.isArray(body.materials) ? body.materials : [body];
     if (!materials.length) {
       return res.status(400).json({ error: 'No materials provided' });
+    }
+    if (!await canEditWorkshopMaterials(connection, workshopid)) {
+      return res.status(403).json({ error: 'Materials cannot be prepared while a module is pending or open.' });
     }
 
     const values = [];
@@ -124,6 +152,9 @@ materialsRouter.get('/:materialId', authenticateTokenAdmin, async (req, res) => 
     if (!row) {
       return res.status(404).json({ error: 'Material not found' });
     }
+    if (!await canEditWorkshopMaterials(connection, row.workshop_id)) {
+      return res.status(403).json({ error: 'Materials cannot be accessed while a module is pending or open.' });
+    }
 
     return res.status(200).json(row);
   } catch (error) {
@@ -137,6 +168,12 @@ materialsRouter.put('/:materialId', authenticateTokenAdmin, async (req, res) => 
   try {
     const { materialId } = req.params;
     const { type, title, content } = req.body || {};
+
+    const [[material]] = await connection.query('SELECT workshop_id FROM workshop_materials WHERE material_id = ?', [materialId]);
+    if (!material) return res.status(404).json({ error: 'Material not found' });
+    if (!await canEditWorkshopMaterials(connection, material.workshop_id)) {
+      return res.status(403).json({ error: 'Materials cannot be prepared while a module is pending or open.' });
+    }
 
     const payload = JSON.stringify(content ?? {});
 
@@ -162,6 +199,11 @@ materialsRouter.put('/:materialId', authenticateTokenAdmin, async (req, res) => 
 materialsRouter.delete('/:materialId', authenticateTokenAdmin, async (req, res) => {
   try {
     const { materialId } = req.params;
+    const [[material]] = await connection.query('SELECT workshop_id FROM workshop_materials WHERE material_id = ?', [materialId]);
+    if (!material) return res.status(404).json({ error: 'Material not found' });
+    if (!await canEditWorkshopMaterials(connection, material.workshop_id)) {
+      return res.status(403).json({ error: 'Materials cannot be prepared while a module is pending or open.' });
+    }
     const [result] = await connection.query(
       'DELETE FROM workshop_materials WHERE material_id = ?',
       [materialId]

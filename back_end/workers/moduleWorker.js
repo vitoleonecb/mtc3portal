@@ -1,8 +1,9 @@
+import { changeModuleStatus } from '../services/moduleActivityService.js';
+import { withActivityContext } from '../services/activityContext.js';
 import { Worker } from 'bullmq';
 import IORedis from 'ioredis';
 import dotenv from 'dotenv';
 import mysql from 'mysql2/promise';
-import aiAnalysisQueue from '../queues/aiAnalysisQueue.js';
 import notificationQueue from '../queues/notificationQueue.js';
 import { scheduleNextCycle } from '../services/cycleService.js';
 
@@ -21,8 +22,8 @@ const connection = new IORedis({ maxRetriesPerRequest: null });
 
 const moduleWorker = new Worker(
   'moduleQueue',
-  async (job) => {
-    console.log(`Worker received job: ${job.name}`, job.data);
+  async (job) => withActivityContext({ requestId: job.data?._activity?.requestId }, async () => {
+    console.log(`[moduleWorker] job: ${job.name}, id=${job.id}`);
 
     const { moduleId } = job.data;
 
@@ -42,15 +43,13 @@ const moduleWorker = new Worker(
         break;
 
       default:
-        console.log(`Unknown job: ${job.name}`);
+        return;
     }
 
-    await db.execute(
-      'UPDATE workshop_modules SET workshop_module_status = ? WHERE workshop_module_id = ?',
-      [newStatus, moduleId]
-    );
-
-    console.log(`Status of module with ID: ${moduleId} is updated to ${newStatus}`);
+    const transition = await changeModuleStatus(db, { moduleId, workshopId: job.data.workshopId,
+      newStatus, jobId: job.id, jobName: job.name, requestId: job.data?._activity?.requestId });
+    if (transition.error) throw new Error(transition.error);
+    if (!transition.changed) return;
 
     // ── Notification: module opened ──
     if (newStatus === 'open' && job.data.workshopId) {
@@ -59,42 +58,6 @@ const moduleWorker = new Worker(
         console.log(`Enqueued moduleOpen notification for module ${moduleId}`);
       } catch (e) {
         console.error('Failed to enqueue moduleOpen notification:', e.message);
-      }
-    }
-
-    // Mark the corresponding cycle_jobs row as completed
-    try {
-      await db.execute(
-        `UPDATE cycle_jobs SET status = 'completed'
-         WHERE module_id = ? AND job_name = ? AND status = 'pending'
-         ORDER BY scheduled_for ASC LIMIT 1`,
-        [moduleId, job.name]
-      );
-    } catch (e) {
-      console.warn('Could not update cycle_jobs:', e.message);
-    }
-
-    // When a module enters processing, enqueue AI analysis jobs
-    if (newStatus === 'processing') {
-      try {
-        const [promptRows] = await db.query(
-          'SELECT workshop_prompt_id, prompt_template_id FROM workshop_prompts WHERE workshop_module_id = ?',
-          [moduleId]
-        );
-
-        for (const row of promptRows) {
-          await aiAnalysisQueue.add('analyzePrompt', {
-            promptId: row.workshop_prompt_id,
-            templateId: row.prompt_template_id,
-          });
-        }
-
-        console.log(
-          `Enqueued AI analysis jobs for ${promptRows.length} prompts in module`,
-          moduleId
-        );
-      } catch (err) {
-      console.error('Failed to enqueue AI analysis jobs for module', moduleId, err);
       }
     }
 
@@ -146,7 +109,7 @@ const moduleWorker = new Worker(
         console.error('Auto-repeat check error:', e);
       }
     }
-  },
+  }),
   { connection }
 );
 
