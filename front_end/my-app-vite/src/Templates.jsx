@@ -4,7 +4,6 @@ import { OpenResponse,
     ScriptSampleNotate, 
     ScriptSampleRate, 
     CheckBoxButton, 
-    ModuleNavigator, 
     PendingButton, 
     CompleteButton, 
     OpenButton, 
@@ -89,13 +88,12 @@ export function CheckListTemplate({ responseData, checkListOptions, onUpdateResp
   );
 }
 
-export function ScriptNotationTemplate({responseData, disabled, reference, onUpdateResponse}) {
+export function ScriptNotationTemplate({responseData, disabled, submissionsClosed, reference, onUpdateResponse}) {
     return (
         <>
             <PromptInstruction question="Annotate the following script"/>
             <ScriptSampleNotate sample={reference} />
-            <OpenResponse responseData={responseData?.['notationResponse']} disabled={disabled} onChange={(value) => onUpdateResponse(undefined, undefined, value)} />
-            <ModuleNavigator />  
+            <OpenResponse responseData={responseData?.['notationResponse']} disabled={disabled} submissionsClosed={submissionsClosed} onChange={(value) => onUpdateResponse(undefined, undefined, value)} />
         </>
     )
 }
@@ -111,14 +109,14 @@ export function SampleRaterTemplate({responseData, disabled, reference, onUpdate
     )
 }
 
-export function ShortResponseTemplate({responseData, disabled, shortResponseOptions, onUpdateResponse}) {
+export function ShortResponseTemplate({responseData, disabled, submissionsClosed, shortResponseOptions, onUpdateResponse}) {
     
     return (
         <>
             {shortResponseOptions.questions.map((option, index) => (
                 <div key={index}>
                     <Heading2 text={option.questionText}/>
-                    <ShortResponseArea responseData={responseData?.[index]?.['answer'] ?? ''} disabled={disabled} onChange={(value) => onUpdateResponse(index, option.questionText, value)}/>
+                    <ShortResponseArea responseData={responseData?.[index]?.['answer'] ?? ''} disabled={disabled} submissionsClosed={submissionsClosed} onChange={(value) => onUpdateResponse(index, option.questionText, value)}/>
                 </div>
             ))}
         </>

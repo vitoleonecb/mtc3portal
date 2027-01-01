@@ -136,12 +136,26 @@ analyticsRouter.put("/admin-analysis/:promptId", authenticateTokenAdmin, async (
         }
         
         const [result] = await connection.execute(
-            "UPDATE workshop_prompts SET workshop_prompt_admin_analysis = ? WHERE workshop_prompt_id = ?",
+            `UPDATE workshop_prompts wp
+             JOIN workshop_modules wm ON wm.workshop_module_id = wp.workshop_module_id
+             SET wp.workshop_prompt_admin_analysis = ?
+             WHERE wp.workshop_prompt_id = ?
+               AND wm.workshop_module_status IN ('processing', 'completed')`,
             [adminAnalysis, promptId]
         );
 
         if (!result || result.affectedRows === 0) {
-            return res.status(404).json({ message: "Prompt not found" });
+            const [[prompt]] = await connection.query(
+                `SELECT wm.workshop_module_status AS moduleStatus
+                 FROM workshop_prompts wp
+                 JOIN workshop_modules wm ON wm.workshop_module_id = wp.workshop_module_id
+                 WHERE wp.workshop_prompt_id = ?`,
+                [promptId]
+            );
+            if (!prompt) return res.status(404).json({ message: "Prompt not found" });
+            if (!['processing', 'completed'].includes(prompt.moduleStatus)) {
+                return res.status(409).json({ message: "Admin analysis is available during processing or after completion." });
+            }
         }
 
         return res.status(200).json({

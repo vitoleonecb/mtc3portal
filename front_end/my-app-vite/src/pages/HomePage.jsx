@@ -41,10 +41,12 @@ function PublicAnalysisLock({ title }) {
   );
 }
 
-function PublicModulePreview({ currentWorkshop, modules, isUnregistered }) {
-  const [selectedModuleId, setSelectedModuleId] = useState(modules[0]?.moduleId ?? null);
+function PublicModulePreview({ currentWorkshop, modules, isUnregistered, requestedModuleId, requestedPromptId }) {
+  const initialModule = modules.find((module) => String(module.moduleId) === requestedModuleId) || modules[0];
+  const [selectedModuleId, setSelectedModuleId] = useState(initialModule?.moduleId ?? null);
   const selectedModule = modules.find((module) => module.moduleId === selectedModuleId) || modules[0] || null;
-  const [selectedPromptId, setSelectedPromptId] = useState(selectedModule?.prompts?.[0]?.promptId ?? null);
+  const initialPrompt = selectedModule?.prompts?.find((prompt) => String(prompt.promptId) === requestedPromptId);
+  const [selectedPromptId, setSelectedPromptId] = useState(initialPrompt?.promptId ?? selectedModule?.prompts?.[0]?.promptId ?? null);
 
   if (!currentWorkshop || modules.length === 0) return null;
 
@@ -116,7 +118,7 @@ function PublicModulePreview({ currentWorkshop, modules, isUnregistered }) {
           <div className="publicPromptPreviewProcessor">
             <ResponseProcessor
               promptId={activePrompt.promptId}
-              allResponses={[]}
+              allResponses={isArchivedWorkshop && activeModule.moduleStatus === 'completed' ? activePrompt.archiveResponses || [] : []}
               templateId={activePrompt.templateId}
               isAdmin={false}
               promptOptions={activePrompt.options}
@@ -126,7 +128,7 @@ function PublicModulePreview({ currentWorkshop, modules, isUnregistered }) {
               publicAnalyticsData={activePrompt.analytics}
               redactIdentity
             />
-            {activePrompt.responses?.length > 0 && (
+            {(!isArchivedWorkshop || activeModule.moduleStatus !== 'completed') && activePrompt.responses?.length > 0 && (
               <div className="publicResponsePreviewList">
                 {activePrompt.responses.map((response, index) => (
                   <p key={`${activePrompt.promptId}-${index}`} className="publicResponsePreview">
@@ -161,6 +163,8 @@ function PublicModulePreview({ currentWorkshop, modules, isUnregistered }) {
 export function HomePage() {
   const [searchParams] = useSearchParams();
   const selectedWorkshopId = searchParams.get("workshopId");
+  const selectedModuleId = searchParams.get("moduleId");
+  const selectedPromptId = searchParams.get("promptId");
   const guestToken = searchParams.get("guestToken");
   const isSelectedPreview = Boolean(selectedWorkshopId);
   const [feed, setFeed] = useState(null);
@@ -299,10 +303,12 @@ export function HomePage() {
         )}
         {hasPublicPreviewModules && (isSelectedPreview || !isLoggedIn || isGuest) && (
           <PublicModulePreview
-            key={currentWorkshop.workshopId}
+            key={`${currentWorkshop.workshopId}-${selectedModuleId || ''}-${selectedPromptId || ''}`}
             currentWorkshop={currentWorkshop}
             modules={publicPreviewModules}
             isUnregistered={!isLoggedIn || isGuest}
+            requestedModuleId={selectedModuleId}
+            requestedPromptId={selectedPromptId}
           />
         )}
         {!loading && isSelectedPreview && feedError && (

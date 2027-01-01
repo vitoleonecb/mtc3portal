@@ -25,6 +25,7 @@ import { OpenResponse,
 import { Heading1, Heading2, PromptInstruction, Completedheading, PendingHeading , OpenHeading , ProcessingHeading } from './Headings.jsx';
 import React, { useRef, useState, useEffect, useContext, createContext } from 'react';
 import axios from 'axios';
+import { ManualAiAnalysis } from './components/ManualAiAnalysis.jsx';
 import { jwtDecode } from 'jwt-decode';
 import { Link, useParams, useNavigate, Outlet, useLocation, useMatch } from 'react-router-dom';
 import { format } from 'date-fns';
@@ -645,6 +646,8 @@ function DragAndDropDistributionChart({ analyticsData, promptOptions, dotColor }
 }
 
 export function ResponseProcessor({
+  workshopId,
+  moduleId,
   promptId,
   allResponses,
   templateId,
@@ -660,6 +663,7 @@ export function ResponseProcessor({
   publicAiAnalysisData = null,
   publicAdminAnalysis = "",
   redactIdentity = false,
+  onModerationChange,
 }) {
 
   const [analyticsData, setAnalyticsData] = useState({});
@@ -673,6 +677,7 @@ export function ResponseProcessor({
   const isDraggingRef = useRef(false);
 
   const accessToken = localStorage.getItem('accessToken');
+  const canShowAdminAnalysis = isAdmin && (moduleStatus === 'processing' || moduleStatus === 'completed');
 
   const safeResponses = Array.isArray(allResponses) ? allResponses : [];
 
@@ -687,6 +692,7 @@ export function ResponseProcessor({
   const [aiAnalysisData, setAiAnalysisData] = useState(null);
   const [aiAnalysisLoading, setAiAnalysisLoading] = useState(false);
   const [aiAnalysisError, setAiAnalysisError] = useState("");
+  const [analysisRefresh, setAnalysisRefresh] = useState(0);
 
   const visibleResponses = isAdmin
     ? safeResponses
@@ -732,7 +738,7 @@ export function ResponseProcessor({
 
   useEffect(() => {
     if (publicPreview) return;
-    if (!isAdmin || !promptId) return;
+    if (!canShowAdminAnalysis || !promptId) return;
 
     let cancelled = false;
 
@@ -780,7 +786,7 @@ export function ResponseProcessor({
     return () => {
       cancelled = true;
     };
-  }, [isAdmin, promptId, accessToken, publicPreview]);
+  }, [canShowAdminAnalysis, promptId, accessToken, publicPreview]);
 
   // Autosize the admin analysis textarea whenever its content changes.
   useAutosizeTextArea(adminAnalysisRef, adminAnalysis);
@@ -895,7 +901,7 @@ export function ResponseProcessor({
     return () => {
       cancelled = true;
     };
-  }, [promptId, templateId, accessToken, moduleStatus, publicPreview, publicAnalyticsData, publicAiAnalysisData]);
+  }, [promptId, templateId, accessToken, moduleStatus, publicPreview, publicAnalyticsData, publicAiAnalysisData, analysisRefresh]);
 
   const renderCharts = () => {
     switch (templateType) {
@@ -1003,7 +1009,7 @@ export function ResponseProcessor({
   };
 
   const handleSaveAdminAnalysis = async () => {
-    if (!isAdmin || !promptId) return;
+    if (!canShowAdminAnalysis || !promptId) return;
 
     setAdminAnalysisSaving(true);
     setAdminAnalysisError("");
@@ -1038,7 +1044,7 @@ export function ResponseProcessor({
       <div className="ProcessorContainer">
         {renderCharts()}
 
-        {(isAdmin || (publicPreview && publicAdminAnalysis?.trim())) && (
+        {(canShowAdminAnalysis || (publicPreview && publicAdminAnalysis?.trim())) && (
           <div className="AdminAnalysisContainer">
             <h2 className="AdminAnalysisHeading">Admin Analysis</h2>
             <textarea
@@ -1080,6 +1086,13 @@ export function ResponseProcessor({
               </div>
             )}
           </div>
+        )}
+
+        {!publicPreview && canShowAdminAnalysis && workshopId && moduleId && promptId && [4, 6, 8].includes(Number(templateId)) && (
+          <ManualAiAnalysis key={`${workshopId}:${moduleId}:${promptId}`}
+            workshopId={workshopId} moduleId={moduleId} promptId={promptId} accessToken={accessToken}
+            hasApprovedResponses={safeResponses.some(response => response.moderation_status === 'approved' || (!response.moderation_status && Number(response.workshop_response_acceptance) === 1))}
+            refreshing={aiAnalysisLoading} onRefresh={() => setAnalysisRefresh(value => value + 1)} />
         )}
 
         {aiAnalysisData && (
@@ -1156,7 +1169,7 @@ export function ResponseProcessor({
 
               return (
                 <ProcessorCard
-                  key={r.workshop_response_id ?? i}
+                  key={`${r.workshop_response_id ?? i}:${r.moderation_status ?? (r.workshop_response_acceptance ? 'approved' : 'pending')}`}
                   name={`${r.first_name} ${r.last_name}`}
                   username={r.username}
                   response_content={r.workshop_response_content}
@@ -1164,6 +1177,7 @@ export function ResponseProcessor({
                   isAdmin={isAdmin}
                   responseId={r.workshop_response_id}
                   initialAccepted={!!r.workshop_response_acceptance}
+                  initialModerationStatus={r.moderation_status}
                   accessToken={accessToken}
                   // For drag-and-drop templates, pass along layout + axis labels
                   dndLayout={templateId === 6 ? analyticsData.layout : undefined}
@@ -1172,6 +1186,7 @@ export function ResponseProcessor({
                   similarityScore={similarityScore}
                   currentUserName={currentUserName}
                   redactIdentity={redactIdentity}
+                  onModerationChange={onModerationChange}
                 />
               );
             })}
@@ -1190,6 +1205,7 @@ export function ProcessorCard({
   isAdmin,
   responseId,
   initialAccepted,
+  initialModerationStatus,
   accessToken,
   dndLayout,
   dndAxes,
@@ -1197,27 +1213,34 @@ export function ProcessorCard({
   similarityScore,
   currentUserName,
   redactIdentity = false,
+  onModerationChange,
 }) {
-  const [accepted, setAccepted] = useState(Boolean(initialAccepted));
+  const [moderationStatus, setModerationStatus] = useState(
+    initialModerationStatus || (initialAccepted ? 'approved' : 'pending')
+  );
+  const [moderationMenuOpen, setModerationMenuOpen] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
 
-  const showModeration = isAdmin && (templateId === 4 || templateId === 8);
+  const showModeration = isAdmin && Boolean(responseId);
 
-  const updateAcceptance = async (nextAccepted) => {
+  const updateModerationStatus = async (nextStatus) => {
     if (!responseId) return;
     setSaving(true);
     setError("");
-    const prev = accepted;
-    setAccepted(nextAccepted); // optimistic
+    setModerationMenuOpen(false);
+    const previous = moderationStatus;
+    setModerationStatus(nextStatus);
     try {
-      await axios.patch(
+      const { data } = await axios.patch(
         `${import.meta.env.VITE_API_URL}/workshops/${responseId}/response/acceptance`,
-        { acceptance: nextAccepted },
+        { moderationStatus: nextStatus },
         {headers: {'Content-Type': 'application/json', Authorization: `Bearer ${accessToken}`}}
       );
+      setModerationStatus(data.moderationStatus || nextStatus);
+      onModerationChange?.();
     } catch (e) {
-      setAccepted(prev); // rollback
+      setModerationStatus(previous);
       setError(e?.response?.data?.message || "Failed to update status.");
     } finally {
       setSaving(false);
@@ -1442,45 +1465,34 @@ export function ProcessorCard({
             {templateId === 6 ? "Similar to your map" : "Similar to your response"}
           </span>
         )}
-        <span style={{ display: "block" }} className="ButtonText">
-          {redactIdentity ? "Name: Member response" : "Name: " + name}
-        </span>
-        <span style={{ display: "block" }} className="ButtonText">
-          {redactIdentity ? "Username: Locked" : "Username: " + username}
-        </span>
+        {!redactIdentity && (
+          <>
+            <span style={{ display: "block" }} className="ButtonText">{"Name: " + name}</span>
+            <span style={{ display: "block" }} className="ButtonText">{"Username: " + username}</span>
+          </>
+        )}
         
 
         {renderContent()}
 
         {showModeration && (
-          <div className="AdminControls" style={{ marginTop: 12, display: "flex", gap: 8 }}>
-            <button
-              disabled={saving}
-              aria-pressed={accepted}
-              onClick={() => updateAcceptance(true)}
-              className={initialAccepted === 1 ? "approvedButtonSelected" : "approvedButtonDeselected"}
-              title="Mark as accepted (kept for analysis)"
-            >
-              <svg width="18" height="18" viewBox="0 0 18 18" fill="none" xmlns="http://www.w3.org/2000/svg">
-                <polyline points="3.25 9.5 7.5 14.5 14.75 3.25" stroke="black" fill="none" />
-              </svg>
-
-              {saving && accepted ? "Saving…" : "Accept"}
+          <div className="moderationControl">
+            <button type="button" className="logInButton moderationStatusButton"
+              data-state={moderationStatus}
+              disabled={saving} aria-expanded={moderationMenuOpen}
+              onClick={() => setModerationMenuOpen((open) => !open)}>
+              {saving ? 'Saving…' : moderationStatus === 'approved' ? 'Approved' : moderationStatus === 'declined' ? 'Declined' : 'Pending review'}
             </button>
-            <button
-              disabled={saving}
-              aria-pressed={!accepted}
-              onClick={() => updateAcceptance(false)}
-              className={initialAccepted === 0 ? "declinedButtonSelected" : "declinedButtonDeselected"}
-              title="Mark as declined (excluded from analysis)"
-            >
-              <svg width="18" height="18" viewBox="0 0 18 18" fill="none" xmlns="http://www.w3.org/2000/svg">
-                <line x1="3.25" y1="3.25" x2="14.75" y2="14.75" stroke="black" />
-                <line x1="14.75" y1="3.25" x2="3.25" y2="14.75" stroke="black" />
-              </svg>
-
-              {saving && !accepted ? "Saving…" : "Decline"}
-            </button>
+            {moderationMenuOpen && (
+              <div className="moderationStatusMenu" role="group" aria-label="Set response moderation status">
+                {['approved', 'declined', 'pending'].filter((status) => status !== moderationStatus).map((status) => (
+                  <button key={status} type="button" className="logInButton"
+                    onClick={() => updateModerationStatus(status)}>
+                    {status === 'approved' ? 'Approve' : status === 'declined' ? 'Decline' : 'Mark pending'}
+                  </button>
+                ))}
+              </div>
+            )}
             {error && <span className="error-text" role="status">{error}</span>}
           </div>
         )}

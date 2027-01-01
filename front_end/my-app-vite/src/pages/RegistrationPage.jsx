@@ -1,6 +1,6 @@
 import React, { useState, useMemo, useEffect } from "react";
 import axios from "axios";
-import { useNavigate, useSearchParams } from "react-router-dom";
+import { Link, useNavigate, useSearchParams } from "react-router-dom";
 
 // UI Components
 import { Heading1, Heading2 } from "../Headings.jsx";
@@ -89,6 +89,7 @@ export function RegistrationPage() {
     const legacyGuestLink = !guestToken && searchParams.has('guest');
     const [guestEmail, setGuestEmail] = useState(() => sessionStorage.getItem('guestEmail') || '');
     const [guestWorkshopId, setGuestWorkshopId] = useState(null);
+    const [guestRsvpEarned, setGuestRsvpEarned] = useState(false);
     const [guestLinkStatus, setGuestLinkStatus] = useState(isGuestUpgrade ? 'loading' : legacyGuestLink ? 'invalid' : 'none');
     const [linkRequestEmail, setLinkRequestEmail] = useState(() => searchParams.get('email') || sessionStorage.getItem('guestEmail') || '');
     const [linkRequestStatus, setLinkRequestStatus] = useState('');
@@ -101,7 +102,9 @@ export function RegistrationPage() {
                 if (cancelled) return;
                 setGuestEmail(data.email);
                 setGuestWorkshopId(Number(data.workshopId));
-                setGuestLinkStatus('valid');
+                setGuestRsvpEarned(Boolean(data.rsvpEarned));
+                setGuestLinkStatus(data.emailOwnershipProof ? 'valid' : 'invalid');
+                if (!data.emailOwnershipProof) setLinkRequestEmail(data.email);
             })
             .catch(() => { if (!cancelled) setGuestLinkStatus('invalid'); });
         return () => { cancelled = true; };
@@ -119,8 +122,10 @@ export function RegistrationPage() {
                 email: linkRequestEmail.trim(), workshopId: previewWorkshopId,
             });
             setLinkRequestStatus('If this email has saved work or an unverified account, check your inbox for a fresh link.');
-        } catch {
-            setLinkRequestStatus('Could not request a new link. Please try again later.');
+        } catch (error) {
+            setLinkRequestStatus(error.response?.status === 429
+                ? 'Too many link requests. Please wait up to an hour before trying again.'
+                : 'Could not request a new link. Please try again later.');
         }
     };
 
@@ -147,7 +152,7 @@ export function RegistrationPage() {
                 ? formData['userPhone'] || ''
                 : '';
 
-            await axios.post(`${import.meta.env.VITE_API_URL}/users/registration`,
+            const registrationResponse = await axios.post(`${import.meta.env.VITE_API_URL}/users/registration`,
             {
                 username: formData['userName'],
                 email: submittedEmail,
@@ -194,6 +199,15 @@ export function RegistrationPage() {
             sessionStorage.removeItem('guestEmail');
             sessionStorage.removeItem('guestResponses');
 
+            const destination = isGuestUpgrade && guestWorkshopId
+                ? guestRsvpEarned
+                    ? `/workshops/${guestWorkshopId}/rsvp/${registrationResponse.data.insertId}`
+                    : `/workshops/${guestWorkshopId}/modules`
+                : '/showcases';
+            const destinationLabel = isGuestUpgrade && guestWorkshopId
+                ? guestRsvpEarned ? 'View Your RSVP' : 'Continue Workshop'
+                : 'Go to Showcases';
+
             // Show success overlay
             show(
                 <div className="ErrorOverlayContent">
@@ -205,9 +219,9 @@ export function RegistrationPage() {
                         <button
                             type="button"
                             className="logInButton"
-                            onClick={() => { hide(); navigate('/showcases'); }}
+                            onClick={() => { hide(); navigate(destination); }}
                         >
-                            Go to Showcases
+                            {destinationLabel}
                         </button>
                     </div>
                 </div>
@@ -426,11 +440,12 @@ const [avatarConfig, setAvatarConfig] = useState(() => {
 
     if (guestLinkStatus === 'loading') return <Heading2 text="Loading your account link..." />;
     if (guestLinkStatus === 'invalid') return (
-        <div className="homepageEmailCapture">
+        <div className="homepageEmailCapture registrationLinkRecovery">
             <Heading2 text="This account link is unavailable. Request a fresh link to continue." />
             <input className="textInput" type="email" placeholder="Your email" value={linkRequestEmail} onChange={(event) => setLinkRequestEmail(event.target.value)} />
             <NextButton text="Send Fresh Link" onClick={requestFreshLink} />
             {linkRequestStatus && <p className="registrationError">{linkRequestStatus}</p>}
+            <p>Already created your account? <Link className="lockedAccessLink" to="/login">Log in or reset your password.</Link></p>
         </div>
     );
 

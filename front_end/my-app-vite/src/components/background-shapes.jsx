@@ -313,7 +313,7 @@ export function BlackSquare({ width = 32, height = 32, ...props }) {
       role="presentation"
       {...props}
     >
-      <rect x="4" width="195" height="195" rx="16" fill="black" />
+      <rect data-heading-ink="true" x="4" width="195" height="195" rx="16" fill="black" />
       <rect
         x="4.5"
         y="0.5"

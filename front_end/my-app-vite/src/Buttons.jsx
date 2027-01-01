@@ -109,7 +109,7 @@ export function OpenButton({ moduleName, progressValue, maxValue, decoration }) 
   );
 }
 
-export function OpenResponse({ onChange, responseData, disabled }) {
+export function OpenResponse({ onChange, responseData, disabled, submissionsClosed = false }) {
     const textareaRef = useRef(null);
     const [value, setValue] = useState('');
 
@@ -139,8 +139,9 @@ export function OpenResponse({ onChange, responseData, disabled }) {
         ref={textareaRef}
         value={value}
         onChange={disabled ? undefined : handleChange}
+        readOnly={disabled}
         className={`OpenResponse ${disabled ? 'no_hover' : ''}`} 
-        placeholder='Enter your response here'/>
+        placeholder={submissionsClosed ? 'This module is no longer taking submissions.' : 'Enter your response here'}/>
     );
 }
 
@@ -185,10 +186,11 @@ export function CheckBoxButton({ disabled, checked, optionText='Not Available', 
 
   return (
     <button
+      disabled={disabled}
       onClick={() => !disabled && onChange(!checked)}
       onMouseEnter={() => !disabled && !checked && setColor('#D2A478')}
       onMouseLeave={() => setColor(checked ? '#D2A478' : 'white')}
-      className="checkBoxButton"
+      className={`checkBoxButton ${disabled ? 'disabled' : ''}`}
     >
       <CheckBox color={color} />
       <span id="buttonText">{optionText}</span>
@@ -281,10 +283,11 @@ export function StarRater({ onChange, responseData, disabled }) {
             {
                 [1,2,3,4,5].map((star) => (
                     <Star key={star} 
+                    disabled={disabled}
                     selected={hoveredRating >= star || (!hoveredRating && selectedRating >= star)} 
-                    onMouseEnter={() => !disabled && handleMouseEnter(star)} 
-                    onMouseLeave={handleMouseLeave} 
-                    onClick={() => !disabled && handleClick(star)}
+                    onMouseEnter={disabled ? undefined : () => handleMouseEnter(star)}
+                    onMouseLeave={disabled ? undefined : handleMouseLeave}
+                    onClick={disabled ? undefined : () => handleClick(star)}
                     />
                     )
                 )
@@ -293,7 +296,7 @@ export function StarRater({ onChange, responseData, disabled }) {
     )
 }
 
-export function ShortResponseArea({ onChange, responseData, disabled }) {
+export function ShortResponseArea({ onChange, responseData, disabled, submissionsClosed = false }) {
     
     const textareaRef = useRef(null);
     const [value, setValue] = useState('');
@@ -322,10 +325,7 @@ export function ShortResponseArea({ onChange, responseData, disabled }) {
     }, []);
 
     useEffect(() => {
-	if (responseData) {
-		setValue(responseData);
-		
-	}
+        setValue(responseData ?? '');
     }, [responseData]);
     
     return (
@@ -333,9 +333,10 @@ export function ShortResponseArea({ onChange, responseData, disabled }) {
             <textarea
             ref={textareaRef}
             value={value}
-            onChange={handleChange} 
-            placeholder="Enter your response here:" 
-            className="ShortResponseArea">
+            onChange={disabled ? undefined : handleChange}
+            readOnly={disabled}
+            placeholder={submissionsClosed ? 'This module is no longer taking submissions.' : 'Enter your response here:'}
+            className={`ShortResponseArea ${disabled ? 'no_hover' : ''}`}>
             </textarea>
         </>
     )
@@ -996,12 +997,11 @@ export function WorkshopCard({
   workshopPublic,
   decoration,
   locationLocked = false,
-  pastWorkshop = false,
   actions = null,
   showArrow = true,
 }) {
   const locationLabel = workshopPublic != null
-    ? `${workshopLocation} (${workshopPublic ? 'Public' : 'In Studio'})`
+    ? `${workshopLocation} (${workshopPublic ? 'Outdoors' : 'In Studio'})`
     : workshopLocation;
 
   return (
@@ -1014,7 +1014,7 @@ export function WorkshopCard({
             <LockedTooltip
               className="publicWorkshopLocationTooltip"
               interactive
-              message={pastWorkshop ? 'Workshop location is not public.' : (
+              message={(
                 <span>
                   <Link to="/login" className="lockedTooltipRegisterLink">Log In</Link>
                   {" or "}
@@ -1023,7 +1023,7 @@ export function WorkshopCard({
                 </span>
               )}
             >
-              <div className="publicWorkshopLockedLocation" tabIndex={0} aria-label={pastWorkshop ? 'Workshop location not public' : 'Log in to view workshop location'}>
+              <div className="publicWorkshopLockedLocation" tabIndex={0} aria-label="Log in to view workshop location">
                 <LocationIcon size={14} />
                 <Lock size={13} strokeWidth={1.8} aria-hidden="true" />
               </div>
@@ -1112,7 +1112,7 @@ export function DropDown({ responseData, options = [], onSelect, reset, onChange
 
   return (
     <div className="dropDownContainer">
-      <div className="dropDownButton" onClick={handleMainClick}>
+      <div className={`dropDownButton ${disabled ? 'disabled' : ''}`} onClick={disabled ? undefined : handleMainClick}>
         <h2 id="dropDownText">{dropDownLabel}</h2>
         <div className="dropDownArrowContainer">
           <svg

@@ -3,12 +3,13 @@ import axios from "axios";
 import { jwtDecode } from "jwt-decode";
 import { useParams, Link, useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import { format } from "date-fns";
+import { formatUtcMysqlWorkshopDate, parseUtcMysqlWorkshopDate } from "../utils/workshopDate.js";
 
 import { Heading1, Heading2, CurrentWorkshopHeading } from "../Headings.jsx";
 import { WorkshopCard, CreateButton, WhenWhereRow } from "../Buttons.jsx";
 import { DropDown } from "../Buttons.jsx";
 import { ClockIcon, LocationIcon } from "../Icons.jsx";
-import { Archive, Eye, UserPlus } from "lucide-react";
+import { Eye, UserPlus } from "lucide-react";
 import { TroupeCardFigure, selectTroupeCast } from "../components/TroupeFigure.jsx";
 import { createRng, pickFrom } from "../utils/random.js";
 import { MysqlDateInput } from "../DateInput.jsx";
@@ -46,6 +47,7 @@ export function ShowcaseDetailPage() {
     const view = searchParams.get("view") === "archive" ? "archive" : "current";
 
     const [showcase, setShowcase] = useState(null);
+    const [now, setNow] = useState(() => Date.now());
     const [workshops, setWorkshops] = useState([]);
     const [ticket, setTicket] = useState(null);
     const [isMember, setIsMember] = useState(false);
@@ -77,6 +79,11 @@ export function ShowcaseDetailPage() {
     const userId = decodedToken?.user_id;
     const hasValidToken = Boolean(accessToken && userId);
     const isLoggedIn = hasValidToken && decodedToken?.user_type !== "guest";
+
+    useEffect(() => {
+        const timer = window.setInterval(() => setNow(Date.now()), 1000);
+        return () => window.clearInterval(timer);
+    }, []);
 
     // ── Fetch showcase detail + workshops + subscription status ──
     const fetchDetail = useCallback(async () => {
@@ -120,6 +127,16 @@ export function ShowcaseDetailPage() {
 
     useEffect(() => { fetchDetail(); }, [fetchDetail]);
 
+    useEffect(() => {
+        const nextCutoff = [showcase?.showcase_date, ...workshops.map((workshop) => workshop.workshop_date)]
+            .map((value) => new Date(value).getTime())
+            .filter((value) => Number.isFinite(value) && value > Date.now())
+            .sort((a, b) => a - b)[0];
+        if (nextCutoff == null) return undefined;
+        const timer = window.setTimeout(fetchDetail, Math.min(nextCutoff - Date.now() + 500, 2147483647));
+        return () => window.clearTimeout(timer);
+    }, [showcase?.showcase_date, workshops, fetchDetail]);
+
     // ── Admin check ──
     useEffect(() => {
         if (!userId || !isLoggedIn) return;
@@ -139,7 +156,6 @@ export function ShowcaseDetailPage() {
 
     // ── Workshop groups ──
     const { currentWorkshop, upcomingWorkshops, pastWorkshops } = useMemo(() => {
-        const now = new Date();
         const future = workshops
             .filter(w => new Date(w.workshop_date) >= now)
             .sort((a, b) => new Date(a.workshop_date) - new Date(b.workshop_date));
@@ -152,7 +168,7 @@ export function ShowcaseDetailPage() {
             upcomingWorkshops: future.slice(1),
             pastWorkshops: past,
         };
-    }, [workshops]);
+    }, [workshops, now]);
 
     // ── RSVP status for current workshop ──
     useEffect(() => {
@@ -179,9 +195,7 @@ export function ShowcaseDetailPage() {
 
     function previewDate(d) {
         if (!d) return "—";
-        const dt = new Date(d);
-        if (Number.isNaN(+dt)) return d;
-        return format(dt, "EEEE 'at' h:mm a | MM-dd-yyyy");
+        return formatUtcMysqlWorkshopDate(d) || d;
     }
 
     // ── Workshop creation helpers ──
@@ -197,7 +211,7 @@ export function ShowcaseDetailPage() {
             return;
         }
 
-        if (showcase?.showcase_date && new Date(nextValue) > new Date(showcase.showcase_date)) {
+        if (showcase?.showcase_date && parseUtcMysqlWorkshopDate(nextValue) > new Date(showcase.showcase_date)) {
             setWorkshopCreateForm(prev => ({ ...prev, workshopTime: '' }));
             setWorkshopDateError(`Workshop date cannot be after the showcase date (${formatDate(showcase.showcase_date)}).`);
             return;
@@ -214,7 +228,7 @@ export function ShowcaseDetailPage() {
     function isWorkshopDateValid() {
         if (!isRealWorkshopDate(workshopCreateForm.workshopTime)) return false;
         if (!showcase?.showcase_date) return true;
-        return new Date(workshopCreateForm.workshopTime) <= new Date(showcase.showcase_date);
+        return parseUtcMysqlWorkshopDate(workshopCreateForm.workshopTime) <= new Date(showcase.showcase_date);
     }
 
     function isStepValid(stepIndex) {
@@ -257,7 +271,7 @@ export function ShowcaseDetailPage() {
                 workshop_description: workshopCreateForm.workshopDescription,
                 workshop_date: workshopCreateForm.workshopTime,
                 workshop_location: workshopCreateForm.workshopLocation,
-                workshop_public: workshopCreateForm.workshopStyle === 'public' ? 1 : 0,
+                workshop_public: workshopCreateForm.workshopStyle === 'Outdoors' ? 1 : 0,
                 showcase_id: Number(showcaseId),
             };
 
@@ -334,11 +348,12 @@ export function ShowcaseDetailPage() {
         ? formatDate(showcase.showcase_date)
         : '—';
     const isPastShowcase = showcase.showcase_date
-        ? new Date(showcase.showcase_date) < new Date()
+        ? new Date(showcase.showcase_date) < now
         : false;
     const workshopView = isPastShowcase ? "archive" : view;
 
     const hasTicket = ticket && ticket.ticket_status !== 'cancelled';
+    const hasCancelledTicket = ticket?.ticket_status === 'cancelled';
 
     // Derive card background color based on ticket state
     const showcaseCardColor = isPastShowcase
@@ -347,7 +362,7 @@ export function ShowcaseDetailPage() {
 
     // ── Container click handler ──
     const handleCardClick = () => {
-        if (isPastShowcase) return;
+        if (isPastShowcase || hasCancelledTicket) return;
         if (hasTicket) {
             navigate(`/showcases/${showcaseId}/ticket/view`);
         } else if (isMember) {
@@ -365,7 +380,7 @@ export function ShowcaseDetailPage() {
     };
 
     const renderWorkshopCard = (workshop, allowPreview) => {
-        const isPastWorkshop = new Date(workshop.workshop_date) < new Date();
+        const isPastWorkshop = new Date(workshop.workshop_date) < now;
         const card = (
             <WorkshopCard
                 workshopName={workshop.workshop_name}
@@ -375,7 +390,6 @@ export function ShowcaseDetailPage() {
                 workshopPublic={!!workshop.workshop_public}
                 decoration={getDecoration(workshop.workshop_id)}
                 locationLocked={!isLoggedIn}
-                pastWorkshop={isPastWorkshop}
                 showArrow={isLoggedIn}
                 actions={!isLoggedIn && (allowPreview || !isPastWorkshop) ? (
                     <>
@@ -385,7 +399,7 @@ export function ShowcaseDetailPage() {
                                 className="publicWorkshopAction publicWorkshopAction--preview"
                             >
                                 <Eye size={16} strokeWidth={1.8} aria-hidden="true" />
-                                <span>{workshop.respond_available ? "Respond" : "Preview"}</span>
+                                <span>{workshop.respond_available && !isPastWorkshop ? "Respond" : "Preview"}</span>
                             </Link>
                         )}
                         {!isPastWorkshop && (
@@ -415,7 +429,7 @@ export function ShowcaseDetailPage() {
 
             {/* ── Showcase info + ticket ── */}
             <div
-                className={`workshopCardContainer showcaseDetailCard ${isPastShowcase ? "showcaseDetailCard--past" : ""}`.trim()}
+                className={`workshopCardContainer showcaseDetailCard ${isPastShowcase || hasCancelledTicket ? "showcaseDetailCard--past" : ""}`.trim()}
                 style={{ display: 'flex', flexDirection: 'row', alignItems: 'stretch', gap: '1rem', backgroundColor: showcaseCardColor }}
                 onClick={isPastShowcase ? undefined : handleCardClick}
             >
@@ -431,8 +445,11 @@ export function ShowcaseDetailPage() {
                 <div style={{ display: 'flex', flexDirection: 'column', justifyContent: 'center', alignItems: 'stretch', gap: '0.5rem', padding: '0 1rem' }}>
                     {isPastShowcase ? (
                         <span className="showcaseArchivedLabel">
-                            <Archive size={17} strokeWidth={1.8} aria-hidden="true" />
                             Archived
+                        </span>
+                    ) : hasCancelledTicket ? (
+                        <span className="showcaseArchivedLabel showcaseCancelledTicketLabel">
+                            Ticket cancelled. Contact <Link to="/contact" className="lockedTooltipRegisterLink">support</Link> for help.
                         </span>
                     ) : hasTicket ? (
                         <button
@@ -473,6 +490,7 @@ export function ShowcaseDetailPage() {
 
             {workshopView === "current" && upcomingWorkshops.length > 0 && (
                 <>
+                    <Heading2 text="Upcoming" />
                     {upcomingWorkshops.map((workshop) => renderWorkshopCard(workshop, Boolean(workshop.preview_available)))}
                 </>
             )}
@@ -556,11 +574,11 @@ export function ShowcaseDetailPage() {
 
                     {currentStep === 4 && (
                         <>
-                            <Heading2 text="Style" />
+                            <Heading2 text="Where does it happen?" />
                             <DropDown
                                 reset={false}
                                 onSelect={handleStyleSelect}
-                                options={["Public", "Private"]}
+                                options={["Outdoors", "In Studio"]}
                             />
                         </>
                     )}

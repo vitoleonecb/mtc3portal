@@ -5,6 +5,7 @@ the palette, generates new figures in the same style, writes rig2.json.
 """
 import json, re, math
 from svgpathtools import parse_path
+from apply_arm_poses import apply_arm_poses
 
 TOP, BASE, PAD = 20, 250, 14
 INK = '#1d1416'
@@ -175,31 +176,76 @@ for c in base:
 NEW = [
  dict(id='wick', name='Wick', color='blue', scale=1.08, shape='very tall reed, hook head', head='hook', hh=30, ncx=40, nr=4, nl=4,
       hip=170, hcx=41, hw=5, bR=6, bL=4, sR=4, sL=3, fx=42, legw=7, flare=1, armB=('line', 14), armF=('loop', 12)),
- dict(id='cue', name='Cue', color='orchid', scale=.86, shape='pear body, round head', head='knob', hh=34, ncx=60, nr=7, nl=7,
+ dict(id='cue', name='Cue', color='orchid', scale=1.032, shape='pear body, round head', head='knob', hh=34, ncx=60, nr=7, nl=7,
       hip=176, hcx=60, hw=24, bR=22, bL=18, sR=2, sL=2, fx=62, legw=26, flare=10, armB=('flap', 18), armF=('line', 16), detail=True),
  dict(id='brio', name='Brio', color='olive', scale=1.02, shape='broad shoulders, long beak', head='beakR', hh=44, ln=58, ncx=50, nr=8, nl=7,
-      hip=160, hcx=48, hw=8, bR=-2, bL=0, sR=26, sL=24, fx=48, legw=10, flare=2, armB=('loop', 22), armF=('loop', 18)),
+      hip=160, hcx=48, hw=8, bR=-2, bL=0, sR=38, sL=36, fx=48, legw=10, flare=2, armB=('loop', 22), armF=('loop', 18)),
  dict(id='fern', name='Fern', color='sky', scale=1.0, shape='leaning S-curve, beak back', head='beakL', hh=40, ln=50, ncx=66, nr=6, nl=6,
       hip=162, hcx=50, hw=9, bR=16, bL=-6, sR=-4, sL=10, fx=54, legw=10, flare=2, armB=('line', 16), armF=('loop', 16), detail=True),
- dict(id='tally', name='Tally', color='red', scale=.72, shape='short and round, flat cap', head='flat', hh=40, ncx=50, nr=9, nl=9,
+ dict(id='tally', name='Tally', color='red', scale=.648, shape='short and round, flat cap', head='flat', hh=40, ncx=50, nr=9, nl=9,
       hip=196, hcx=50, hw=20, bR=26, bL=22, sR=14, sL=12, fx=50, legw=16, flare=3, armB=('loop', 18), armF=('line', 14)),
  dict(id='rook', name='Rook', color='green', scale=.95, shape='hunched, big belly, hood', head='hood', hh=46, ncx=70, nr=8, nl=9,
       hip=172, hcx=56, hw=14, bR=34, bL=4, sR=20, sL=14, fx=58, legw=14, flare=4, armB=('loop', 20), armF=('flap', 16)),
  dict(id='juno', name='Juno', color='grey', scale=1.0, shape='hourglass, two-point head', head='twin', hh=42, ncx=52, nr=7, nl=7,
       hip=168, hcx=52, hw=16, bR=-14, bL=-14, sR=18, sL=18, fx=52, legw=18, flare=8, armB=('loop', 18), armF=('loop', 18)),
- dict(id='mott', name='Mott', color='blue', scale=.9, shape='wide block, flat cap', head='flat', hh=36, ncx=56, nr=12, nl=12,
+ dict(id='mott', name='Mott', color='blue', scale=.9, shape='wide block, tilted cap', head='flat', hh=36, ncx=56, nr=12, nl=12,
       hip=180, hcx=56, hw=26, bR=10, bL=10, sR=22, sL=22, fx=56, legw=22, flare=2, armB=('flap', 16), armF=('loop', 16)),
  dict(id='lark', name='Lark', color='tan', scale=1.06, shape='long neck, short body, small beak', head='beakR', hh=26, ln=30, ncx=46, nr=4, nl=4,
       hip=176, hcx=50, hw=13, bR=20, bL=8, sR=2, sL=1, fx=52, legw=12, flare=3, armB=('line', 14), armF=('loop', 14)),
- dict(id='opal', name='Opal', color='sky', scale=.8, shape='teardrop body, big round head', head='knob', hh=58, ncx=54, nr=10, nl=10,
+ dict(id='opal', name='Opal', color='sky', scale=.56, shape='teardrop body, big round head', head='knob', hh=58, ncx=54, nr=10, nl=10,
       hip=190, hcx=54, hw=12, bR=30, bL=30, sR=10, sL=10, fx=54, legw=10, flare=0, armB=('loop', 16), armF=('line', 16)),
- dict(id='pip', name='Pip', color='olive', scale=.68, shape='small and skinny, short beak back', head='beakL', hh=38, ln=34, ncx=50, nr=5, nl=5,
+ dict(id='pip', name='Pip', color='olive', scale=.408, shape='small and skinny, short beak back', head='beakL', hh=38, ln=34, ncx=50, nr=5, nl=5,
       hip=164, hcx=48, hw=7, bR=6, bL=4, sR=4, sL=6, fx=48, legw=8, flare=1, armB=('loop', 14), armF=('line', 14)),
 ]
 out = base + [normalize(figure(p)) for p in NEW]
 for c in out:
+    # The eye stroke can move independently during character-specific rehearsals.
+    c['eyeOutlineIndex'] = len(c['outline']) - 1 if c['id'] in ('sprout', 'ember', 'shade', 'amber') else 2
+    if c['id'] == 'tally':
+        c['headScale'] = 1.5
+        c['neckBridge'] = dict(left=[43.36, 59.31], right=[61.42, 59.31],
+                               lowerLeft=[38.87, 76], lowerRight=[66.61, 76])
+    if c['id'] == 'mott':
+        # Keep the cap outline and neck points, with a small rise on the right.
+        old_cap = ('C 97.31,22.18 82.26,19.17 50.74,20.17 '
+                   'C 15.92,21.18 24.05,42.65 38.70,55.30')
+        new_cap = ('C 97.31,17.18 82.26,15.17 50.74,22.17 '
+                   'C 15.92,24.18 24.05,42.65 38.70,55.30')
+        c['fills'][0]['d'] = c['fills'][0]['d'].replace(old_cap, new_cap)
+        c['outline'][0] = c['outline'][0].replace(old_cap, new_cap)
+    if c['id'] == 'cue':
+        # Give the lower body a broad, rounded pear profile and a smooth
+        # transition into the legs. The head and shoulder points stay put.
+        old_right_leg = 'C 59.82,250.0 77.52,209.3 67.52,176.0'
+        new_right_leg = 'C 59.82,250.0 67.52,209.3 74.52,176.0'
+        old_right = 'C 89.52,139.4 52.52,96.7 50.52,54.0'
+        new_right = 'C 103.02,139.40 52.52,96.70 50.52,54.00'
+        old_left = 'C 34.52,96.70 1.52,139.40 19.52,176.0'
+        new_left = 'C 34.52,96.70 -11.98,139.40 12.52,176.00'
+        old_left_leg = 'C 9.52,209.3 31.22,250.0 45.52,250.0'
+        new_left_leg = 'C 19.52,209.3 31.22,250.0 45.52,250.0'
+        def reshape_pear(d):
+            return (d.replace(old_right_leg, new_right_leg)
+                     .replace(old_right, new_right)
+                     .replace(old_left, new_left)
+                     .replace(old_left_leg, new_left_leg))
+        c['fills'][0]['d'] = reshape_pear(c['fills'][0]['d'])
+        c['outline'][0] = reshape_pear(c['outline'][0])
+    if c['id'] == 'fern':
+        # These join points are in the normalized 262-unit rig coordinates.
+        c['headScale'] = 1.69
+        c['neckBridge'] = dict(left=[57.70, 61.88], right=[69.58, 61.88],
+                               lowerLeft=[53.2, 79], lowerRight=[68.7, 79])
+        # This separate torso detail reads as a stray third arm.
+        c['outline'] = [d for i, d in enumerate(c['outline']) if i != 3]
+    if c['id'] == 'shade':
+        # The outer right contour is already in outline[0]. The second
+        # shoulder-to-hip curve in outline[1] doubles it as a thin sliver.
+        c['outline'][1] = c['outline'][1].replace(
+            ' C 46.55,97.11 34.02,136.85 51.40,153.01', '')
     for a in c['arms']:
         a.setdefault('fill', None)
+apply_arm_poses(out)
 json.dump(out, open('rig2.json', 'w'), separators=(',', ':'))
 print(len(out), 'figures', sum(len(json.dumps(c)) for c in out), 'bytes')
 for c in out: print(c['id'], c['color'], c['w'], [a['cls'] for a in c['arms']])

@@ -173,8 +173,8 @@ export function RandomBackgroundLayer({
       })}
       <g className="mtc-troupe-wall-layer">
         {elements.filter(el => el.troupeCast).map(el => {
-          const cx = el.x * 100;
-        const cy = el.y * logicalHeight;
+          const cx = Math.max(10, Math.min(90, el.x * 100));
+          const cy = Math.max(20, el.y * logicalHeight);
           return (
             <g key={el.key} transform={`translate(${cx} ${cy}) rotate(${el.rotation}) scale(${el.scale})`}>
               <TroupeWallpaperFigure cast={el.troupeCast} />

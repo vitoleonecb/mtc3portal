@@ -1,7 +1,9 @@
 import jwt from 'jsonwebtoken';
 
 export function createGuestWorkshopToken(secret, { userId, email, workshopId }) {
-  return jwt.sign({ purpose: 'guest_workshop', userId: Number(userId), email: email.toLowerCase(), workshopId: Number(workshopId) }, secret, { expiresIn: '7d' });
+  // Deliver this credential through email only. Legacy tokens without this
+  // marker may continue saved work but must request a fresh email to register.
+  return jwt.sign({ purpose: 'guest_workshop', emailOwnershipProof: true, userId: Number(userId), email: email.toLowerCase(), workshopId: Number(workshopId) }, secret, { expiresIn: '7d' });
 }
 
 export function verifyGuestWorkshopToken(token, secret) {

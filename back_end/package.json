@@ -21,6 +21,7 @@
     "scripts": {
         "start": "node app.js",
         "dev": "node app.js",
-        "test": "node --test tests/*.test.js"
+        "test": "node --test tests/*.test.js",
+        "activity:prune": "node script_testing/pruneActivity.js"
     }
 }

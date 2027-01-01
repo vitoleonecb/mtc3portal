@@ -2,12 +2,22 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   canViewWorkshopMaterials,
+  canEditWorkshopMaterials,
   getPromptContext,
   hasAnsweredPrompt,
+  isArchivedPrompt,
   promptMatchesRoute,
   requireCommunityAccess,
 } from '../services/workshopAccessPolicy.js';
 import { ensureWorkshopRsvpForCompletedPrompts } from '../services/rsvpService.js';
+
+function rsvpPool(connection) {
+  return { getConnection: async () => ({
+    query: (sql, values) => sql.startsWith('SELECT user_id FROM users') ? [[{ user_id: 10 }]] : connection.query(sql, values),
+    execute: async (sql) => { assert.match(sql, /INSERT INTO activity_events/); return [{ insertId: 1 }]; },
+    beginTransaction: async () => {}, commit: async () => {}, rollback: async () => {}, release: () => {},
+  }) };
+}
 
 const prompt = {
   promptId: 115,
@@ -15,6 +25,7 @@ const prompt = {
   moduleId: 88,
   moduleStatus: 'open',
   workshopId: 54,
+  workshopIsPast: 0,
 };
 
 test('prompt lookup and route identity stay scoped to one workshop and module', async () => {
@@ -49,14 +60,36 @@ test('community access requires an answer for participants and bypasses admins',
   assert.equal(passed, true);
 });
 
-test('participants see workshop materials only when every module is completed', async () => {
-  const connection = { query: async () => [[{ moduleCount: 2, completedCount: 1 }]] };
-  assert.equal(await canViewWorkshopMaterials(connection, 54, false), false);
-  connection.query = async () => [[{ moduleCount: 2, completedCount: 2 }]];
-  assert.equal(await canViewWorkshopMaterials(connection, 54, false), true);
-  connection.query = async () => [[{ moduleCount: 0, completedCount: null }]];
-  assert.equal(await canViewWorkshopMaterials(connection, 54, false), false);
-  assert.equal(await canViewWorkshopMaterials(connection, 54, true), true);
+test('past completed prompts permit account analytics without an answer', async () => {
+  const archivedPrompt = { ...prompt, moduleStatus: 'completed', workshopIsPast: 1 };
+  const connection = { query: async (sql) => sql.includes('FROM workshop_prompts wp') ? [[archivedPrompt]] : [[]] };
+  const gate = requireCommunityAccess(connection);
+  const response = { statusCode: 200, status(code) { this.statusCode = code; return this; }, json(body) { this.body = body; return this; } };
+  assert.equal(isArchivedPrompt(archivedPrompt), true);
+  assert.equal(isArchivedPrompt({ ...archivedPrompt, workshopIsPast: 0 }), false);
+  assert.equal(isArchivedPrompt({ ...archivedPrompt, moduleStatus: 'processing' }), false);
+  let passed = false;
+  await gate({ params: { promptId: '115' }, user: { user_id: 10, user_type: 'participant', is_admin: false } }, response, () => { passed = true; });
+  assert.equal(passed, true);
+  passed = false;
+  await gate({ params: { promptId: '115' }, user: { user_id: 10, user_type: 'guest', is_admin: false } }, response, () => { passed = true; });
+  assert.equal(passed, false);
+  assert.equal(response.statusCode, 403);
+});
+
+test('workshop materials stay private until all modules complete and cannot be prepared while one is open', async () => {
+  const connection = { query: async () => [[{ moduleCount: 2, readyCount: 1, completedCount: 1 }]] };
+  assert.equal(await canViewWorkshopMaterials(connection, 54), false);
+  assert.equal(await canEditWorkshopMaterials(connection, 54), false);
+  connection.query = async () => [[{ moduleCount: 2, readyCount: 2, completedCount: 1 }]];
+  assert.equal(await canViewWorkshopMaterials(connection, 54), false);
+  assert.equal(await canEditWorkshopMaterials(connection, 54), true);
+  connection.query = async () => [[{ moduleCount: 2, readyCount: 2, completedCount: 2 }]];
+  assert.equal(await canViewWorkshopMaterials(connection, 54), true);
+  assert.equal(await canEditWorkshopMaterials(connection, 54), true);
+  connection.query = async () => [[{ moduleCount: 0, readyCount: null, completedCount: null }]];
+  assert.equal(await canViewWorkshopMaterials(connection, 54), false);
+  assert.equal(await canEditWorkshopMaterials(connection, 54), false);
 });
 
 test('RSVP remains locked when a module has no prompts or answers are incomplete', async () => {
@@ -70,7 +103,7 @@ test('RSVP remains locked when a module has no prompts or answers are incomplete
       throw new Error('Unexpected query');
     },
   };
-  const result = await ensureWorkshopRsvpForCompletedPrompts({ connection, notificationQueue: {}, userId: 10, workshopId: 54 });
+  const result = await ensureWorkshopRsvpForCompletedPrompts({ connection: rsvpPool(connection), notificationQueue: {}, userId: 10, workshopId: 54 });
   assert.equal(result.eligible, false);
   assert.equal(queries.some((sql) => sql.includes('INSERT INTO workshop_rsvps')), false);
 });
@@ -89,7 +122,7 @@ test('RSVP is created once after every workshop prompt is answered', async () =>
   };
   const jobs = [];
   const notificationQueue = { add: async (name, data) => jobs.push({ name, data }) };
-  const result = await ensureWorkshopRsvpForCompletedPrompts({ connection, notificationQueue, userId: 10, workshopId: 54 });
+  const result = await ensureWorkshopRsvpForCompletedPrompts({ connection: rsvpPool(connection), notificationQueue, userId: 10, workshopId: 54 });
   assert.equal(result.created, true);
   assert.equal(inserts, 1);
   assert.equal(jobs.length, 1);
@@ -108,7 +141,7 @@ test('a concurrent RSVP insert does not create a second RSVP or notice', async (
   };
   let notices = 0;
   const result = await ensureWorkshopRsvpForCompletedPrompts({
-    connection, notificationQueue: { add: async () => { notices++; } }, userId: 10, workshopId: 54,
+    connection: rsvpPool(connection), notificationQueue: { add: async () => { notices++; } }, userId: 10, workshopId: 54,
   });
   assert.equal(result.alreadyExists, true);
   assert.equal(result.created, false);

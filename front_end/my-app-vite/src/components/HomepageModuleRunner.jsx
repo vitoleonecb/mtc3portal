@@ -79,6 +79,9 @@ export function HomepageModuleRunner({ currentWorkshop, openModules, guestToken 
   const [saveStatus, setSaveStatus] = useState(null); // null | 'saving' | 'created' | 'appended' | 'guest_link_required' | 'existing_user' | 'error'
   const [savedCount, setSavedCount] = useState(0);
   const [rsvpEarned, setRsvpEarned] = useState(false);
+  const [reminderOptIn, setReminderOptIn] = useState(false);
+  const [reminderStatus, setReminderStatus] = useState("");
+  const [reminderSaving, setReminderSaving] = useState(false);
 
   // Derived values
   const currentModule = openModules[moduleIndex] || null;
@@ -121,6 +124,7 @@ export function HomepageModuleRunner({ currentWorkshop, openModules, guestToken 
         setServerResponses(restored);
         setEmail(data.email);
         setRsvpEarned(Boolean(data.rsvpEarned));
+        setReminderOptIn(Boolean(data.reminderOptIn));
         setActiveGuestToken(guestToken);
       })
       .catch(() => {
@@ -140,6 +144,9 @@ export function HomepageModuleRunner({ currentWorkshop, openModules, guestToken 
   const getModuleProgress = (module) => moduleProgress(module, hasResponse);
 
   const findNextModuleIndex = () => nextUnansweredModuleIndex(openModules, hasResponse);
+  const allPreviewAnswersReady = openModules.length > 0 && findNextModuleIndex() < 0;
+  const canClaimRsvpByEmail = Boolean(currentWorkshop.canCompleteInPreview)
+    && allPreviewAnswersReady && !rsvpEarned;
 
   // Count how many prompts in the current module have saved responses
   const answeredInModule = currentModule
@@ -396,6 +403,7 @@ export function HomepageModuleRunner({ currentWorkshop, openModules, guestToken 
         ...(activeGuestToken ? { guestToken: activeGuestToken } : { email: email.trim() }),
         workshopId: currentWorkshop.workshopId,
         responses,
+        reminderOptIn,
       });
 
       const { status, userId, savedPromptIds = [], skippedPromptIds = [] } = res.data;
@@ -405,15 +413,17 @@ export function HomepageModuleRunner({ currentWorkshop, openModules, guestToken 
       setSaveStatus(finish && !earned ? "awaiting_modules" : skippedPromptIds.length ? "existing_guest_response" : status);
       if (status === "guest_link_required") setLinkRequestEmail(email.trim());
       if (status === "created" || status === "appended") {
+        setReminderOptIn(Boolean(res.data.reminderOptIn));
         const savedIds = new Set(savedPromptIds.map(Number));
+        setServerResponses((previous) => ({
+          ...previous,
+          ...Object.fromEntries(
+            Object.entries(responsesMap).filter(([, response]) => savedIds.has(response.promptId))
+          ),
+        }));
         const clearedIds = activeGuestToken
           ? new Set([...savedIds, ...skippedPromptIds.map(Number)])
           : savedIds;
-        if (activeGuestToken) {
-          setServerResponses((previous) => ({ ...previous, ...Object.fromEntries(
-            Object.entries(responsesMap).filter(([, response]) => savedIds.has(response.promptId))
-          ) }));
-        }
         const savedKeys = Object.keys(responsesMap).filter((key) => clearedIds.has(responsesMap[key].promptId));
         removePreviewResponses(currentWorkshop.workshopId, savedKeys);
         setAllResponses((previous) => Object.fromEntries(
@@ -437,6 +447,28 @@ export function HomepageModuleRunner({ currentWorkshop, openModules, guestToken 
   };
 
   const handleSaveWithEmail = () => saveResponses();
+
+  const cancelReminder = async () => {
+    setReminderSaving(true);
+    setReminderStatus("");
+    try {
+      await axios.post(`${import.meta.env.VITE_API_URL}/homepage/guest-reminder`, {
+        guestToken: activeGuestToken, reminderOptIn: false,
+      });
+      setReminderOptIn(false);
+      setReminderStatus("Your reminder is cancelled.");
+    } catch { setReminderStatus("Could not cancel your reminder. Please try again."); }
+    finally { setReminderSaving(false); }
+  };
+
+  const reminderControls = activeGuestToken && !rsvpEarned && (
+    <div className="homepageReminderControls">
+      {reminderOptIn && <button type="button" className="lockedAccessLink homepageReminderCancel" disabled={reminderSaving} onClick={cancelReminder}>
+        {reminderSaving ? "Cancelling…" : "Cancel email reminder"}
+      </button>}
+      {reminderStatus && <p className="homepageRunnerFinePrint" role="status">{reminderStatus}</p>}
+    </div>
+  );
 
   // ────────────────────────────────────────────
   // Stash responses and navigate to full registration
@@ -613,9 +645,13 @@ export function HomepageModuleRunner({ currentWorkshop, openModules, guestToken 
           )}
 
           <div className="homepageRunnerLandingCTA">
+            {reminderControls}
             {guestProgressLoading ? <p className="homepageRunnerFinePrint">Loading saved responses...</p> : (
               <>
-                {findNextModuleIndex() >= 0 ? (
+                {canClaimRsvpByEmail && (
+                  <p className="homepageRunnerFinePrint homepageRunnerLandingMessage">All prompts answered. Save with email to get your RSVP.</p>
+                )}
+                {!allPreviewAnswersReady ? (
                   <>
                     <NextButton text={Object.keys(serverResponses).length || Object.keys(allResponses).length ? "Continue Responding" : "Respond"} onClick={() => startRunning(findNextModuleIndex())} />
                     {activeGuestToken && <NextButton text="Create Full Account" onClick={handleCreateAccount} />}
@@ -623,14 +659,14 @@ export function HomepageModuleRunner({ currentWorkshop, openModules, guestToken 
                 ) : rsvpEarned ? (
                   <NextButton text="Join Workshop" onClick={handleCreateAccount} />
                 ) : (
-                  <NextButton text="Finish Workshop" onClick={() => activeGuestToken ? saveResponses({ finish: true }) : setPhase("save")} />
+                  <NextButton text={canClaimRsvpByEmail ? "Get RSVP" : "Finish Workshop"} onClick={() => activeGuestToken ? saveResponses({ finish: true }) : setPhase("save")} />
                 )}
               </>
             )}
-            {!activeGuestToken && !guestProgressLoading && (
+            {!activeGuestToken && !guestProgressLoading && !allPreviewAnswersReady && (
               <NextButton text="Resume Saved Work" onClick={() => setShowLinkRequest((shown) => !shown)} />
             )}
-            {(showLinkRequest || guestLinkError) && (
+            {!allPreviewAnswersReady && (showLinkRequest || guestLinkError) && (
               <div className="homepageEmailCapture">
                 <p className="homepageRunnerFinePrint">{guestLinkError || "We can email a secure link to your saved workshop work."}</p>
                 <input className="textInput" type="email" placeholder="Your email" value={linkRequestEmail} onChange={(event) => setLinkRequestEmail(event.target.value)} />
@@ -736,17 +772,35 @@ export function HomepageModuleRunner({ currentWorkshop, openModules, guestToken 
       if (saveStatus === "existing_guest_response") return "Some Responses Already Saved";
       if (saveStatus === "error") return "Try Saving Again";
       if (saveStatus === "awaiting_modules") return "Answers Saved";
+      if (canClaimRsvpByEmail) return "Get Your RSVP";
       return hasUnsavedResponses ? "Save Responses" : "Responses Saved";
     })();
+    const savedMessage = (saveStatus === "created" || saveStatus === "appended")
+      ? rsvpEarned
+        ? activeGuestToken
+          ? "Your RSVP is ready. Create your account to join."
+          : "Your RSVP is ready. Use your email link to create an account."
+        : activeGuestToken
+          ? "Continue responding here or create your account."
+          : "Continue responding here or use your email link to create an account."
+      : null;
 
     return (
       <div className="homepageRunnerFrame">
         <div className="homepageRunnerContent">
           <Heading1 text={saveHeading} />
-          {saveStatus === null && hasUnsavedResponses && <Heading2 text="Save your responses to continue this workshop." />}
-          {saveStatus === "awaiting_modules" ? (
+          {saveStatus === null && hasUnsavedResponses && (
+            <p className="homepageRunnerFinePrint homepageRunnerSaveMessage">
+              {canClaimRsvpByEmail
+                ? "Enter your email to save your answers and get your RSVP."
+                : "Save your responses to continue this workshop."}
+            </p>
+          )}
+          {savedMessage ? (
+            <p className="homepageRunnerFinePrint homepageRunnerSaveMessage">{savedMessage}{reminderOptIn && !rsvpEarned ? " You’ve asked for an email reminder in 24 hours." : ""}</p>
+          ) : saveStatus === "awaiting_modules" ? (
             <p className="homepageRunnerFinePrint">Your answers are saved. An RSVP unlocks when all required modules are complete.</p>
-          ) : <p className="homepageRunnerFinePrint">An RSVP unlocks after all required modules are complete.</p>}
+          ) : null}
 
           {(saveStatus === null || saveStatus === "saving") && hasUnsavedResponses ? (
             <div className="homepageEmailCapture">
@@ -759,17 +813,23 @@ export function HomepageModuleRunner({ currentWorkshop, openModules, guestToken 
                 disabled={saveStatus === "saving"}
               />}
               {emailError && <p className="registrationError">{emailError}</p>}
+              {!canClaimRsvpByEmail && !rsvpEarned && <label className="homepageReminderChoice">
+                <input type="checkbox" checked={reminderOptIn} disabled={saveStatus === "saving"}
+                  onChange={(event) => setReminderOptIn(event.target.checked)} />
+                <span>Want a reminder to finish? Email me in 24 hours.</span>
+              </label>}
               <div className="homepageRunnerNav">
                 <NextButton
                   text={saveStatus === "saving" ? "Saving…" : activeGuestToken ? "Save Responses" : "Save with Email"}
                   onClick={handleSaveWithEmail}
                   disabled={saveStatus === "saving"}
                 />
-                <NextButton text="Create Full Account" onClick={handleCreateAccount} />
+                {!canClaimRsvpByEmail && <NextButton text="Create Full Account" onClick={handleCreateAccount} />}
               </div>
             </div>
           ) : (
-            <div className="homepageEmailCapture">
+            <div className={`homepageEmailCapture ${savedMessage ? 'homepageEmailCapture--saved' : ''}`}>
+              {reminderControls}
               {!hasUnsavedResponses && saveStatus === null && (
                 <div className="homepageRunnerNav">
                   {activeGuestToken ? <NextButton text="Create Full Account" onClick={handleCreateAccount} /> : <p className="homepageRunnerFinePrint">Use your emailed link to continue saved work.</p>}
@@ -800,12 +860,14 @@ export function HomepageModuleRunner({ currentWorkshop, openModules, guestToken 
                 </>
               )}
               {(saveStatus === "created" || saveStatus === "appended") && (
-                <div className="homepageRunnerNav">
-                  {hasRemainingModules && (
-                    <NextButton text="Continue Responding" onClick={goToNextModule} />
-                  )}
-                  {activeGuestToken ? <NextButton text="Create Full Account" onClick={handleCreateAccount} /> : <p className="homepageRunnerFinePrint">Use the link in your email to create your account.</p>}
-                </div>
+                (hasRemainingModules && !rsvpEarned) || activeGuestToken ? (
+                  <div className="homepageRunnerNav homepageRunnerNav--saved">
+                    {hasRemainingModules && !rsvpEarned && (
+                      <NextButton text="Continue Responding" onClick={goToNextModule} />
+                    )}
+                    {activeGuestToken && <NextButton text="Create Full Account" onClick={handleCreateAccount} />}
+                  </div>
+                ) : null
               )}
               {saveStatus === "error" && (
                 <div className="homepageRunnerNav">

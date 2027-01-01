@@ -1,3 +1,6 @@
+import { createMembershipBatch } from '../services/ticketActivityService.js';
+import { activityContext } from '../services/activityContext.js';
+import { runNotificationJob, skipNotification, setNotificationResources } from '../services/notificationActivity.js';
 import { Worker } from 'bullmq';
 import IORedis from 'ioredis';
 import dotenv from 'dotenv';
@@ -19,11 +22,14 @@ import { newShowcaseEmail } from '../templates/emails/newShowcase.js';
 import { confirmEmailTemplate } from '../templates/emails/confirmEmail.js';
 import { resetPasswordEmail } from '../templates/emails/resetPassword.js';
 import { guestRegistrationInviteEmail } from '../templates/emails/guestRegistrationInvite.js';
+import { guestWorkshopReminderEmail } from '../templates/emails/guestWorkshopReminder.js';
+import { deliverGuestReminder } from '../services/guestWorkshopReminder.js';
+import { responseDeclinedEmail } from '../templates/emails/responseDeclined.js';
 import { createGuestWorkshopToken, guestWorkshopContinueUrl, guestWorkshopRegistrationUrl } from '../services/guestWorkshopLinks.js';
 
 dotenv.config({ path: '../.env' });
 
-const APP_BASE_URL = process.env.APP_BASE_URL || 'http://localhost:5173';
+const APP_BASE_URL = process.env.APP_BASE_URL || 'http://127.0.0.1:5173';
 
 const db = mysql.createPool({
   host: process.env.DB_HOST,
@@ -64,11 +70,12 @@ async function getUserById(userId) {
 // ── Register repeatable monthly showcase check on startup ──────
 (async () => {
   try {
-    await notificationQueue.add('monthlyShowcaseCheck', {}, {
+    const job = await notificationQueue.add('monthlyShowcaseCheck', {}, {
       repeat: { pattern: '0 14 1 * *' }, // 9 AM ET ≈ 14:00 UTC on the 1st
       jobId: 'monthly-showcase-check',
     });
-    console.log('[notificationWorker] Registered monthlyShowcaseCheck repeatable job');
+    console.log(job ? '[notificationWorker] Registered monthlyShowcaseCheck repeatable job'
+      : '[notificationWorker] Monthly showcase registration skipped: notifications disabled');
   } catch (err) {
     console.warn('[notificationWorker] Could not register repeatable job:', err.message);
   }
@@ -77,47 +84,76 @@ async function getUserById(userId) {
 // ── Batch-ticket + notification helper (shared by monthlyShowcaseCheck
 //    and the showcase-create fallback) ──────────────────────────
 async function processShowcaseBatchTickets(showcaseId) {
-  // 1. Get showcase details
-  const [[showcase]] = await db.query(
-    'SELECT * FROM showcases WHERE showcase_id = ?',
-    [showcaseId]
-  );
-  if (!showcase) return;
+  const context = activityContext();
+  const batch = await createMembershipBatch(db, { showcaseId, actorKind: 'system', source: 'scheduled_batch',
+    requestId: context.requestId, jobId: context.jobId });
+  if (batch.error || !batch.userIds.length) return;
+  await notificationQueue.add('showcaseRsvpUnconfirmed', { showcaseId, userIds: batch.userIds });
 
-  // 2. Find active subscribers without a ticket
-  const [eligible] = await db.query(
-    `SELECT us.user_id
-     FROM user_subscriptions us
-     WHERE us.status = 'active'
-       AND us.user_id NOT IN (
-         SELECT st.user_id FROM showcase_tickets st
-         WHERE st.showcase_id = ? AND st.ticket_status != 'cancelled'
-       )`,
-    [showcaseId]
-  );
-
-  if (eligible.length === 0) return;
-
-  // 3. Batch-create membership tickets
-  const values = eligible.map(u => [showcaseId, u.user_id, 'membership', 'unconfirmed', 0.00]);
-  await db.query(
-    `INSERT INTO showcase_tickets (showcase_id, user_id, ticket_type, ticket_status, price_paid) VALUES ?`,
-    [values]
-  );
-
-  // 4. Enqueue individual notification
-  const userIds = eligible.map(u => u.user_id);
-  await notificationQueue.add('showcaseRsvpUnconfirmed', { showcaseId, userIds });
 }
 
 // ── Worker ─────────────────────────────────────────────────────
 
 const notificationWorker = new Worker(
   'notificationQueue',
-  async (job) => {
-    console.log(`[notificationWorker] job: ${job.name}`, job.data);
+  async (job) => runNotificationJob(job, async () => {
+    console.log(`[notificationWorker] job: ${job.name}, id=${job.id}`);
 
     switch (job.name) {
+
+      case 'responseDeclined': {
+        const [[response]] = await db.query(
+          `SELECT wr.user_id, wr.moderation_status,
+                  wp.workshop_prompt_id AS promptId,
+                  wm.workshop_module_id AS moduleId, wm.workshop_module_status AS moduleStatus,
+                  wm.workshop_module_name AS moduleName,
+                  w.workshop_id AS workshopId, w.workshop_name AS workshopName
+           FROM workshop_responses wr
+           JOIN workshop_prompts wp ON wp.workshop_prompt_id = wr.workshop_prompt_id
+           JOIN workshop_modules wm ON wm.workshop_module_id = wp.workshop_module_id
+           JOIN workshops w ON w.workshop_id = wm.workshop_id
+           WHERE wr.workshop_response_id = ?`,
+          [job.data.responseId]
+        );
+        if (response) setNotificationResources({ userId: response.user_id, workshopId: response.workshopId, moduleId: response.moduleId });
+        if (!response || response.moderation_status !== 'declined') { await skipNotification('state_changed', response?.user_id); break; }
+        const user = await getUserById(response.user_id);
+        if (!user) { await skipNotification('missing_record'); break; }
+        const canEdit = response.moduleStatus === 'open';
+        const [[cycleJob]] = canEdit ? await db.query(
+          `SELECT scheduled_for FROM cycle_jobs
+           WHERE module_id = ? AND job_name = 'processModule' AND status = 'pending'
+           ORDER BY scheduled_for ASC LIMIT 1`,
+          [response.moduleId]
+        ) : [[null]];
+        const deadlineDate = cycleJob?.scheduled_for
+          ? dayjs(cycleJob.scheduled_for).format('MMMM D, YYYY [at] h:mm A') : null;
+        const actionUrl = canEdit && user.user_type === 'guest'
+          ? guestWorkshopRegistrationUrl(APP_BASE_URL, {
+            workshopId: response.workshopId,
+            token: createGuestWorkshopToken(process.env.ACCESS_TOKEN_SECRET, {
+              userId: user.user_id, email: user.email, workshopId: response.workshopId,
+            }),
+          })
+          : canEdit
+          ? `${APP_BASE_URL}/workshops/${response.workshopId}/modules/${response.moduleId}/prompts/${response.promptId}`
+          : `${APP_BASE_URL}/workshops/${response.workshopId}/modules`;
+        const notice = responseDeclinedEmail({
+          workshopName: response.workshopName, moduleName: response.moduleName,
+          deadlineDate, canEdit, actionUrl, userId: user.user_id,
+        });
+        // Guest account links prove EMAIL ownership and must never be delivered
+        // through SMS. Texts may link to the public workshop to request email help.
+        const smsActionUrl = canEdit && user.user_type === 'guest'
+          ? guestWorkshopContinueUrl(APP_BASE_URL, response.workshopId)
+          : actionUrl;
+        await notifyUser(user, notice.subject, notice.html,
+          canEdit
+            ? `Your response for ${response.moduleName} was declined. ${user.user_type === 'guest' ? 'Request an account link by email to revise' : 'Revise it'} while the module is open${deadlineDate ? `, by ${deadlineDate}` : ''}: ${smsActionUrl}`
+            : `Your response for ${response.moduleName} was declined. Submissions are closed. ${actionUrl}`,
+          notice.text);
+        break;
+      }
 
       // ═══════════════════════════════════════════════════════
       // 1. Module Open
@@ -130,7 +166,7 @@ const notificationWorker = new Worker(
         const [[ws]] = await db.query(
           'SELECT workshop_name FROM workshops WHERE workshop_id = ?', [workshopId]
         );
-        if (!mod || !ws) break;
+        if (!mod || !ws) { await skipNotification('missing_record'); break; }
 
         const users = await getEligibleUsers('module_open');
         const appUrl = `${APP_BASE_URL}/workshops/${workshopId}/modules`;
@@ -143,6 +179,10 @@ const notificationWorker = new Worker(
             moduleName: mod.workshop_module_name, appUrl, userId: u.user_id,
           }).html,
           (u) => `MTC3 — New module '${mod.workshop_module_name}' is open for '${ws.workshop_name}'! Respond now: ${appUrl}`,
+          (u) => moduleOpenEmail({
+            userName: u.first_name, workshopName: ws.workshop_name,
+            moduleName: mod.workshop_module_name, appUrl, userId: u.user_id,
+          }).text,
         );
         break;
       }
@@ -158,7 +198,7 @@ const notificationWorker = new Worker(
         const [[ws]] = await db.query(
           'SELECT workshop_name FROM workshops WHERE workshop_id = ?', [workshopId]
         );
-        if (!mod || !ws) break;
+        if (!mod || !ws) { await skipNotification('missing_record'); break; }
 
         // Get the processing timestamp from cycle_jobs for deadline display
         const [[cycleJob]] = await db.query(
@@ -190,7 +230,7 @@ const notificationWorker = new Worker(
           );
           if (responseCount < promptCount) {
             eligibleUsers.push(u);
-          }
+          } else { await skipNotification('already_completed', u.user_id); }
         }
 
         const appUrl = `${APP_BASE_URL}/workshops/${workshopId}/modules`;
@@ -203,6 +243,10 @@ const notificationWorker = new Worker(
             moduleName: mod.workshop_module_name, deadlineDate, appUrl, userId: u.user_id,
           }).html,
           (u) => `MTC3 — Last day to submit responses for '${mod.workshop_module_name}' in '${ws.workshop_name}'! Deadline: ${deadlineDate}. Go: ${appUrl}`,
+          (u) => lastDayToSubmitEmail({
+            userName: u.first_name, workshopName: ws.workshop_name,
+            moduleName: mod.workshop_module_name, deadlineDate, appUrl, userId: u.user_id,
+          }).text,
         );
         break;
       }
@@ -215,24 +259,24 @@ const notificationWorker = new Worker(
         const [[ws]] = await db.query(
           'SELECT workshop_name FROM workshops WHERE workshop_id = ?', [workshopId]
         );
-        if (!ws) break;
+        if (!ws) { await skipNotification('missing_record'); break; }
 
         const materialsUrl = `${APP_BASE_URL}/workshops/${workshopId}/materials`;
 
         // Fetch user details for each eligible user, filtering by sub-option
         for (const uid of eligibleUserIds) {
           const user = await getUserById(uid);
-          if (!user) continue;
+          if (!user) { await skipNotification('missing_record', uid); continue; }
           const settings = typeof user.notification_settings === 'string'
             ? JSON.parse(user.notification_settings) : (user.notification_settings || {});
-          if (settings.channel === 'none' || !settings.materials_ready) continue;
+          if (settings.channel === 'none' || !settings.materials_ready) { await skipNotification('preferences', uid); continue; }
 
-          const { subject, html } = materialsReadyEmail({
+          const { subject, html, text } = materialsReadyEmail({
             userName: user.first_name, workshopName: ws.workshop_name,
             materialsUrl, userId: user.user_id,
           });
           const sms = `MTC3 — Materials are ready for '${ws.workshop_name}'! View them here: ${materialsUrl}`;
-          await notifyUser(user, subject, html, sms);
+          await notifyUser(user, subject, html, sms, text);
         }
         break;
       }
@@ -243,24 +287,24 @@ const notificationWorker = new Worker(
       case 'workshopRsvpUnconfirmed': {
         const { userId, workshopId } = job.data;
         const user = await getUserById(userId);
-        if (!user) break;
-        if (user.user_type === 'guest') break;
+        if (!user) { await skipNotification('missing_record'); break; }
+        if (user.user_type === 'guest') { await skipNotification('state_changed', userId); break; }
         const settings = typeof user.notification_settings === 'string'
           ? JSON.parse(user.notification_settings) : (user.notification_settings || {});
-        if (settings.channel === 'none' || !settings.workshop_rsvp) break;
+        if (settings.channel === 'none' || !settings.workshop_rsvp) { await skipNotification('preferences', userId); break; }
 
         const [[ws]] = await db.query(
           'SELECT workshop_name FROM workshops WHERE workshop_id = ?', [workshopId]
         );
-        if (!ws) break;
+        if (!ws) { await skipNotification('missing_record'); break; }
 
         const rsvpUrl = `${APP_BASE_URL}/workshops/${workshopId}/rsvp/${userId}`;
-        const { subject, html } = workshopRsvpUnconfirmedEmail({
+        const { subject, html, text } = workshopRsvpUnconfirmedEmail({
           userName: user.first_name, workshopName: ws.workshop_name,
           rsvpUrl, userId: user.user_id,
         });
         const sms = `MTC3 — You've unlocked your RSVP for '${ws.workshop_name}'! Confirm here: ${rsvpUrl}`;
-        await notifyUser(user, subject, html, sms);
+        await notifyUser(user, subject, html, sms, text);
         break;
       }
 
@@ -272,18 +316,18 @@ const notificationWorker = new Worker(
 
         // Check tracking table
         const [[existing]] = await db.query(
-          'SELECT * FROM monthly_showcase_notifications WHERE year_month = ?',
+          'SELECT * FROM monthly_showcase_notifications WHERE \`year_month\` = ?',
           [yearMonth]
         );
         if (existing && existing.status === 'sent') {
-          console.log(`[notificationWorker] Monthly showcase already sent for ${yearMonth}`);
+          await skipNotification('already_completed');
           break;
         }
 
         // Look for an upcoming showcase
         const [[showcase]] = await db.query(
           `SELECT showcase_id FROM showcases
-           WHERE showcase_status = 'upcoming' AND showcase_date >= NOW()
+           WHERE showcase_status = 'upcoming' AND showcase_date >= UTC_TIMESTAMP()
            ORDER BY showcase_date ASC LIMIT 1`
         );
 
@@ -292,7 +336,7 @@ const notificationWorker = new Worker(
 
           // Mark as sent
           await db.query(
-            `INSERT INTO monthly_showcase_notifications (year_month, status, showcase_id, sent_at)
+            `INSERT INTO monthly_showcase_notifications (\`year_month\`, status, showcase_id, sent_at)
              VALUES (?, 'sent', ?, NOW())
              ON DUPLICATE KEY UPDATE status = 'sent', showcase_id = VALUES(showcase_id), sent_at = NOW()`,
             [yearMonth, showcase.showcase_id]
@@ -300,7 +344,7 @@ const notificationWorker = new Worker(
         } else {
           // No showcase yet — mark pending so showcase creation can pick it up
           await db.query(
-            `INSERT IGNORE INTO monthly_showcase_notifications (year_month, status)
+            `INSERT IGNORE INTO monthly_showcase_notifications (\`year_month\`, status)
              VALUES (?, 'pending')`,
             [yearMonth]
           );
@@ -317,25 +361,25 @@ const notificationWorker = new Worker(
         const [[showcase]] = await db.query(
           'SELECT * FROM showcases WHERE showcase_id = ?', [showcaseId]
         );
-        if (!showcase) break;
+        if (!showcase) { await skipNotification('missing_record'); break; }
 
         const showcaseDate = dayjs(showcase.showcase_date).format('MMMM D, YYYY');
 
         for (const uid of userIds) {
           const user = await getUserById(uid);
-          if (!user) continue;
+          if (!user) { await skipNotification('missing_record', uid); continue; }
           const settings = typeof user.notification_settings === 'string'
             ? JSON.parse(user.notification_settings) : (user.notification_settings || {});
-          if (settings.channel === 'none' || !settings.showcase_announcements) continue;
+          if (settings.channel === 'none' || !settings.showcase_announcements) { await skipNotification('preferences', uid); continue; }
 
-          const confirmUrl = `${APP_BASE_URL}/showcases`;
-          const { subject, html } = showcaseRsvpUnconfirmedEmail({
+          const confirmUrl = `${APP_BASE_URL}/showcases/${showcaseId}`;
+          const { subject, html, text } = showcaseRsvpUnconfirmedEmail({
             userName: user.first_name, showcaseName: showcase.showcase_name,
             showcaseDate, showcaseLocation: showcase.showcase_location || '',
             confirmUrl, userId: user.user_id,
           });
           const sms = `MTC3 — You have an unconfirmed RSVP for '${showcase.showcase_name}' on ${showcaseDate}! Confirm: ${confirmUrl}`;
-          await notifyUser(user, subject, html, sms);
+          await notifyUser(user, subject, html, sms, text);
         }
         break;
       }
@@ -346,26 +390,26 @@ const notificationWorker = new Worker(
       case 'showcaseTicket': {
         const { showcaseId, userId } = job.data;
         const user = await getUserById(userId);
-        if (!user) break;
+        if (!user) { await skipNotification('missing_record'); break; }
         const settings = typeof user.notification_settings === 'string'
           ? JSON.parse(user.notification_settings) : (user.notification_settings || {});
-        if (settings.channel === 'none' || !settings.showcase_ticket) break;
+        if (settings.channel === 'none' || !settings.showcase_ticket) { await skipNotification('preferences', userId); break; }
 
         const [[showcase]] = await db.query(
           'SELECT * FROM showcases WHERE showcase_id = ?', [showcaseId]
         );
-        if (!showcase) break;
+        if (!showcase) { await skipNotification('missing_record'); break; }
 
         const showcaseDate = dayjs(showcase.showcase_date).format('MMMM D, YYYY');
-        const ticketUrl = `${APP_BASE_URL}/showcases`;
+        const ticketUrl = `${APP_BASE_URL}/showcases/${showcaseId}/ticket/view`;
 
-        const { subject, html } = showcaseTicketEmail({
+        const { subject, html, text } = showcaseTicketEmail({
           userName: user.first_name, showcaseName: showcase.showcase_name,
           showcaseDate, showcaseLocation: showcase.showcase_location || '',
           ticketUrl, userId: user.user_id,
         });
         const sms = `MTC3 — Your ticket for '${showcase.showcase_name}' on ${showcaseDate} is confirmed! Details: ${ticketUrl}`;
-        await notifyUser(user, subject, html, sms);
+        await notifyUser(user, subject, html, sms, text);
         break;
       }
 
@@ -377,7 +421,7 @@ const notificationWorker = new Worker(
         const [[showcase]] = await db.query(
           'SELECT * FROM showcases WHERE showcase_id = ?', [showcaseId]
         );
-        if (!showcase) break;
+        if (!showcase) { await skipNotification('missing_record'); break; }
 
         // Non-subscriber users with showcase_announcements enabled
         const [users] = await db.query(
@@ -391,7 +435,7 @@ const notificationWorker = new Worker(
         );
 
         const showcaseDate = dayjs(showcase.showcase_date).format('MMMM D, YYYY');
-        const purchaseUrl = `${APP_BASE_URL}/showcases/${showcaseId}/tickets`;
+        const purchaseUrl = `${APP_BASE_URL}/showcases/${showcaseId}`;
 
         await notifyUsers(
           users,
@@ -402,6 +446,11 @@ const notificationWorker = new Worker(
             purchaseUrl, userId: u.user_id,
           }).html,
           (u) => `MTC3 — New showcase '${showcase.showcase_name}' on ${showcaseDate} at ${showcase.showcase_location || 'TBD'}! Get your ticket: ${purchaseUrl}`,
+          (u) => newShowcaseEmail({
+            userName: u.first_name, showcaseName: showcase.showcase_name,
+            showcaseDate, showcaseLocation: showcase.showcase_location || '',
+            purchaseUrl, userId: u.user_id,
+          }).text,
         );
         break;
       }
@@ -415,11 +464,11 @@ const notificationWorker = new Worker(
         const userName = user?.first_name || 'there';
 
         const confirmUrl = `${APP_BASE_URL}/confirm-email?token=${confirmToken}`;
-        const { subject, html } = confirmEmailTemplate({
+        const { subject, html, text } = confirmEmailTemplate({
           userName, email, confirmUrl, userId,
         });
         // Always send, no preference check
-        await sendEmail(email, subject, html);
+        await sendEmail(email, subject, html, text, userId);
         break;
       }
 
@@ -432,21 +481,35 @@ const notificationWorker = new Worker(
         const userName = user?.first_name || 'there';
 
         const resetUrl = `${APP_BASE_URL}/reset-password?token=${resetToken}`;
-        const { subject, html } = resetPasswordEmail({
+        const { subject, html, text } = resetPasswordEmail({
           userName, resetUrl, userId,
         });
         // Always send, no preference check
-        await sendEmail(email, subject, html);
+        await sendEmail(email, subject, html, text, userId);
         break;
       }
 
       // ═══════════════════════════════════════════════════════
       // 10. Guest Registration Invite
       // ═══════════════════════════════════════════════════════
+      case 'guestWorkshopReminder': {
+        const result = await deliverGuestReminder(db, job.data, async ({ user, workshop }) => {
+          const token = createGuestWorkshopToken(process.env.ACCESS_TOKEN_SECRET, {
+            userId: user.user_id, email: user.email, workshopId: workshop.workshop_id,
+          });
+          const continueUrl = guestWorkshopContinueUrl(APP_BASE_URL, workshop.workshop_id, token);
+          const { subject, html, text } = guestWorkshopReminderEmail({
+            userName: user.first_name, workshopName: workshop.workshop_name, continueUrl, userId: user.user_id,
+          });
+          return sendEmail(user.email, subject, html, text, user.user_id);
+        });
+        if (result.skipped) await skipNotification(result.skipped, job.data.userId);
+        break;
+      }
       case 'guestRegistrationInvite': {
         const { userId, workshopId, rsvpEarned = false } = job.data;
         const user = await getUserById(userId);
-        if (!user || user.user_type !== 'guest') break;
+        if (!user || user.user_type !== 'guest') { await skipNotification('state_changed', userId); break; }
         const userName = user?.first_name || 'there';
         const email = user.email;
 
@@ -464,23 +527,38 @@ const notificationWorker = new Worker(
           effectiveWorkshopId = recent?.workshop_id;
         }
         if (!effectiveWorkshopId) {
-          console.warn(`[notificationWorker] Cannot send guest continuation without workshop: userId=${userId}`);
+          await skipNotification('missing_record', userId);
           break;
         }
 
+        setNotificationResources({ workshopId: effectiveWorkshopId });
         const [[workshop]] = await db.query('SELECT workshop_name FROM workshops WHERE workshop_id = ?', [effectiveWorkshopId]);
+        if (!workshop) { await skipNotification('missing_record', userId); break; }
+
+        const [[rsvp]] = await db.query(
+          'SELECT 1 FROM workshop_rsvps WHERE user_id = ? AND workshop_id = ? LIMIT 1',
+          [userId, effectiveWorkshopId]
+        );
+        // Completion queues its own earned invitation. Discard an older partial
+        // job instead of converting it and sending a second earned notice.
+        // Likewise, do not promise an RSVP that no longer exists.
+        const currentlyEarned = Boolean(rsvp);
+        if (Boolean(rsvpEarned) !== currentlyEarned) {
+          await skipNotification('state_changed', userId);
+          break;
+        }
 
         const guestToken = createGuestWorkshopToken(process.env.ACCESS_TOKEN_SECRET, {
           userId, email, workshopId: effectiveWorkshopId,
         });
         const registerUrl = guestWorkshopRegistrationUrl(APP_BASE_URL, { workshopId: effectiveWorkshopId, token: guestToken });
         const continueUrl = guestWorkshopContinueUrl(APP_BASE_URL, effectiveWorkshopId, guestToken);
-        const { subject, html } = guestRegistrationInviteEmail({
+        const { subject, html, text } = guestRegistrationInviteEmail({
           userName, email, registerUrl, continueUrl, userId,
-          workshopName: workshop?.workshop_name, rsvpEarned,
+          workshopName: workshop.workshop_name, rsvpEarned: currentlyEarned,
         });
         // Transactional email — send directly, no preference check
-        await sendEmail(email, subject, html);
+        await sendEmail(email, subject, html, text, userId);
         break;
       }
 
@@ -493,7 +571,7 @@ const notificationWorker = new Worker(
 
         const [[pending]] = await db.query(
           `SELECT * FROM monthly_showcase_notifications
-           WHERE year_month = ? AND status = 'pending'`,
+           WHERE \`year_month\` = ? AND status = 'pending'`,
           [yearMonth]
         );
 
@@ -502,7 +580,7 @@ const notificationWorker = new Worker(
           await db.query(
             `UPDATE monthly_showcase_notifications
              SET status = 'sent', showcase_id = ?, sent_at = NOW()
-             WHERE year_month = ?`,
+             WHERE \`year_month\` = ?`,
             [showcaseId, yearMonth]
           );
           console.log(`[notificationWorker] Processed pending monthly showcase for ${yearMonth}`);
@@ -511,9 +589,9 @@ const notificationWorker = new Worker(
       }
 
       default:
-        console.log(`[notificationWorker] Unknown job: ${job.name}`);
+        await skipNotification('unknown_job');
     }
-  },
+  }),
   { connection: redisConn }
 );
 

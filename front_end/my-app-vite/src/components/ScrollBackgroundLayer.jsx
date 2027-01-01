@@ -1,4 +1,4 @@
-import React, { useMemo, useEffect, useState } from "react";
+import React, { useMemo, useEffect, useLayoutEffect, useState } from "react";
 import { createRng, pickFrom } from "../utils/random.js";
 import { FADED_BG_SHAPES } from "./background-shapes.jsx";
 import { TroupeWallpaperFigure, selectTroupeCast } from "./TroupeFigure.jsx";
@@ -67,6 +67,7 @@ function generateDocumentTiles(variant, density, seed) {
     const idx = Math.floor(troupeRng() * candidates.length);
     const chosen = candidates.splice(idx, 1)[0];
     chosen.troupeCast = selectTroupeCast(troupeRng, "wallpaper");
+    chosen.troupeSlot = i;
   }
   return tiles;
 }
@@ -93,10 +94,11 @@ export function ScrollBackgroundLayer({
   );
   const [viewport, setViewport] = useState(() => {
     if (typeof window === "undefined" || typeof document === "undefined") {
-      return { viewH: 1, docH: 1 };
+      return { viewW: 1, viewH: 1, docH: 1 };
     }
     const doc = document.documentElement;
     return {
+      viewW: doc.clientWidth || 1,
       viewH: window.innerHeight || 1,
       docH: doc.scrollHeight || 1,
     };
@@ -134,17 +136,28 @@ export function ScrollBackgroundLayer({
     const updateViewport = () => {
       const doc = document.documentElement;
       setViewport({
+        viewW: doc.clientWidth || 1,
         viewH: window.innerHeight || 1,
         docH: doc.scrollHeight || 1,
       });
     };
 
+    const observer = new ResizeObserver(updateViewport);
+    observer.observe(document.body);
     window.addEventListener("resize", updateViewport);
     updateViewport();
-    return () => window.removeEventListener("resize", updateViewport);
+    return () => {
+      observer.disconnect();
+      window.removeEventListener("resize", updateViewport);
+    };
   }, []);
 
-  const { viewH, docH } = viewport;
+  // Update text masks after SVG transforms commit, before the browser paints.
+  useLayoutEffect(() => {
+    document.dispatchEvent(new Event("troupe-background-layout"));
+  }, [scrollY, viewport, tiles]);
+
+  const { viewW, viewH, docH } = viewport;
 
   // Guard against division by zero.
   const safeViewH = viewH || 1;
@@ -152,11 +165,15 @@ export function ScrollBackgroundLayer({
 
   // Map tiles from document space to the current viewport in a 0..100
   // logical coordinate system.
-  const logicalHeight = 100;
+  const logicalHeight = 100 * safeViewH / viewW;
 
   const inViewTiles = tiles
     .map((tile) => {
-      const docY = tile.yDocNorm * safeDocH;
+      // Keep a legible actor in the opening phone view, with the second farther
+      // down the document instead of letting both disappear below the fold.
+      const docY = tile.troupeCast && viewW <= 760
+        ? (tile.troupeSlot === 0 ? Math.min(160, safeDocH * .2) : safeDocH * .65)
+        : tile.yDocNorm * safeDocH;
       const delta = docY - scrollY; // position relative to viewport top (px)
 
       // cull tiles far outside the viewport (+/- 1 viewport height as buffer)
@@ -199,9 +216,14 @@ export function ScrollBackgroundLayer({
       })}
       <g className="mtc-troupe-wall-layer">
         {inViewTiles.filter(el => el.troupeCast).map(el => {
-          const { cx, cy } = el;
+          const compact = viewW <= 760;
+          const cx = Math.max(compact ? 18 : 10, Math.min(compact ? 82 : 90, el.cx));
+          const cy = el.cy;
+          const figureScale = compact
+            ? Math.max(el.scale, 100 / (22 * el.troupeCast.scale * viewW / 100))
+            : el.scale;
           return (
-            <g key={el.key} transform={`translate(${cx} ${cy}) rotate(${el.rotation}) scale(${el.scale})`}>
+            <g key={el.key} transform={`translate(${cx} ${cy}) rotate(${el.rotation}) scale(${figureScale})`}>
               <TroupeWallpaperFigure cast={el.troupeCast} />
             </g>
           );

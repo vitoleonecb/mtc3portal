@@ -1,55 +1,17 @@
+import { changeModuleStatus } from './services/moduleActivityService.js';
 import express from 'express';
+import { queueManualAiAnalysis } from './services/manualAiAnalysis.js';
+import { saveOpenPromptResponse, moderateResponse } from './services/responseActivityService.js';
 import jwt from 'jsonwebtoken';
 import moduleQueue from './queues/moduleQueue.js';
 import notificationQueue from './queues/notificationQueue.js';
+import aiAnalysisQueue from './queues/aiAnalysisQueue.js';
 import {authenticateTokenAdmin, authenticateToken, connection} from './app.js';
-import { ensureWorkshopRsvpForCompletedPrompts } from './services/rsvpService.js';
+import { ensureWorkshopRsvpForCompletedPrompts, updateWorkshopRsvp } from './services/rsvpService.js';
 import { workshopRsvpAccessError } from './services/workshopRsvpAccess.js';
-import { getPromptContext, promptMatchesRoute, hasAnsweredPrompt } from './services/workshopAccessPolicy.js';
+import { getPromptContext, promptMatchesRoute, hasAnsweredPrompt, isArchivedPrompt } from './services/workshopAccessPolicy.js';
 
 export const workshopsRouter = express.Router();
-
-async function saveOpenPromptResponse({ workshopId, moduleId, promptId, userId, content }) {
-    const prompt = await getPromptContext(connection, promptId);
-    if (!promptMatchesRoute(prompt, workshopId, moduleId)) {
-        return { status: 404, error: 'Prompt not found in this module' };
-    }
-    if (prompt.moduleStatus !== 'open') {
-        return { status: 409, error: 'This module is no longer open for responses' };
-    }
-    if (content == null) {
-        return { status: 400, error: 'Response content is required' };
-    }
-
-    const [existing] = await connection.query(
-        `SELECT workshop_response_id, workshop_response_acceptance
-         FROM workshop_responses WHERE user_id = ? AND workshop_prompt_id = ?
-         ORDER BY workshop_response_id DESC LIMIT 1`,
-        [userId, promptId]
-    );
-    if (existing.length && existing[0].workshop_response_acceptance !== 0) {
-        return { status: 409, error: 'A response already exists for this prompt' };
-    }
-
-    const storedContent = typeof content === 'string' ? content : JSON.stringify(content);
-    const autoAccept = [1, 3, 6, 7, 9].includes(Number(prompt.templateId)) ? 1 : 0;
-    if (existing.length) {
-        await connection.query(
-            `UPDATE workshop_responses
-             SET workshop_response_content = ?, workshop_response_acceptance = ?
-             WHERE workshop_response_id = ?`,
-            [storedContent, autoAccept, existing[0].workshop_response_id]
-        );
-    } else {
-        await connection.query(
-            `INSERT INTO workshop_responses
-               (user_id, workshop_prompt_id, workshop_response_content, workshop_response_acceptance)
-             VALUES (?, ?, ?, ?)`,
-            [userId, promptId, storedContent, autoAccept]
-        );
-    }
-    return { status: 201, promptId: Number(promptId), revised: existing.length > 0 };
-}
 
 function isRealMysqlDate(value) {
     if (typeof value !== 'string') return false;
@@ -277,15 +239,20 @@ workshopsRouter.get('/prompts/:promptid/response', authenticateToken, async (req
         const userId = req.user.user_id;
 
         const [rows] = await connection.query(
-            'SELECT workshop_response_content FROM workshop_responses WHERE user_id = ? AND workshop_prompt_id = ?',
+            `SELECT workshop_response_content, moderation_status
+             FROM workshop_responses WHERE user_id = ? AND workshop_prompt_id = ?
+             ORDER BY workshop_response_id DESC LIMIT 1`,
             [userId, promptid]
         );
 
         if (rows.length === 0) {
-            return res.status(200).json({ response: null });
+            return res.status(200).json({ response: null, moderationStatus: null });
         }
 
-        res.status(200).json({ response: rows[0].workshop_response_content });
+        res.set('Cache-Control', 'no-store').status(200).json({
+            response: rows[0].workshop_response_content,
+            moderationStatus: rows[0].moderation_status,
+        });
     } catch (error) {
         console.error(`[error] GET /prompts/${req.params.promptid}/response:`, error.message);
         res.status(500).send(`Error fetching response: ${error.message}`);
@@ -302,13 +269,14 @@ workshopsRouter.post('/:workshopid/modules/:moduleid/prompts/:promptid', authent
         const user_id = req.user.user_id;
         const { workshop_response_content } = req.body;
         
-        const saved = await saveOpenPromptResponse({
+        const saved = await saveOpenPromptResponse(connection, {
             workshopId: workshopid, moduleId: moduleid, promptId: promptid,
-            userId: user_id, content: workshop_response_content,
+            userId: user_id, content: workshop_response_content, requestId: req.requestId, isAdmin: req.user.is_admin,
         });
         if (saved.error) return res.status(saved.status).json({ error: saved.error });
         
         const rsvpResult = await ensureWorkshopRsvpForCompletedPrompts({
+            requestId: req.requestId,
             connection,
             notificationQueue,
             userId: user_id,
@@ -320,8 +288,8 @@ workshopsRouter.post('/:workshopid/modules/:moduleid/prompts/:promptid', authent
         }
         return res.status(201).json({ ok: true, prompt_id: saved.promptId, revised: saved.revised });
     } catch (error) {
-        console.error(`[error] POST response: workshopId=${req.params.workshopid}, promptId=${req.params.promptid}`, error.message);
-        res.status(500).send(`Server Error: ${error}`);
+        console.error('[response] save failed', { requestId: req.requestId });
+        res.status(500).json({ error: 'Unable to save response', requestId: req.requestId });
     }
 });
 
@@ -340,6 +308,7 @@ workshopsRouter.post('/rsvp/create', authenticateToken, async (req, res, next) =
             return res.status(403).json({ error: 'Cannot create another user\'s RSVP' });
         }
         const result = await ensureWorkshopRsvpForCompletedPrompts({
+            requestId: req.requestId,
             connection, notificationQueue, userId: req.user.user_id, workshopId: workshop_id,
         });
         if (!result.eligible) {
@@ -366,22 +335,11 @@ workshopsRouter.put('/:workshopid/rsvp/:userid/update', authenticateToken, async
         // exact schema.
         const shouldConfirm = confirmed === true || confirmed === 1 || confirmed === '1';
 
-        let response;
-        if (shouldConfirm) {
-            [response] = await connection.query(
-                'UPDATE workshop_rsvps SET rsvp_confirmation_status = "confirmed" WHERE user_id = ? AND workshop_id = ?',
-                [userid, workshopid]
-            );
-        } else {
-            [response] = await connection.query(
-                'UPDATE workshop_rsvps SET rsvp_confirmation_status = DEFAULT WHERE user_id = ? AND workshop_id = ?',
-                [userid, workshopid]
-            );
-        }
-
-        if (response.affectedRows === 0) {
-            return res.status(404).send('RSVP not found');
-        }
+        const result = await updateWorkshopRsvp(connection, {
+            userId: userid, workshopId: workshopid, action: shouldConfirm ? 'confirm' : 'unconfirm',
+            actorUserId: req.user.user_id, actorKind: req.user.is_admin ? 'admin' : 'user', requestId: req.requestId,
+        });
+        if (!result.found) return res.status(404).send('RSVP not found');
 
         return res.status(200).json({
             user_id: Number(userid),
@@ -389,8 +347,8 @@ workshopsRouter.put('/:workshopid/rsvp/:userid/update', authenticateToken, async
             confirmed: shouldConfirm
         });
     } catch (error) {
-        console.error(`[error] PUT /rsvp/${req.params.workshopid}/${req.params.userid}/update:`, error.message);
-        res.status(500).send(`Server Error: ${error}`);
+        console.error('[rsvp] update failed', { requestId: req.requestId });
+        res.status(500).json({ error: 'Unable to update RSVP', requestId: req.requestId });
     }
 });
 
@@ -544,15 +502,12 @@ workshopsRouter.post('/rsvp/checkin/:token', authenticateTokenAdmin, async (req,
             return res.status(404).json({ ok: false, error: 'RSVP not found' });
         }
 
-        const row = rows[0];
-        const alreadyCheckedIn = !!row.checked_in;
-
-        if (!alreadyCheckedIn) {
-            await connection.query(
-                'UPDATE workshop_rsvps SET checked_in = 1, checked_in_at = NOW() WHERE workshop_id = ? AND user_id = ?',
-                [workshopId, userId]
-            );
-        }
+        const checkin = await updateWorkshopRsvp(connection, {
+            userId, workshopId, action: 'checkin', actorUserId: req.user.user_id,
+            actorKind: 'admin', requestId: req.requestId,
+        });
+        if (!checkin.found) return res.status(404).json({ ok: false, error: 'RSVP not found' });
+        const alreadyCheckedIn = !checkin.changed;
 
         // Re-fetch to get updated timestamp
         const [updatedRows] = await connection.query(
@@ -644,20 +599,20 @@ workshopsRouter.get('/:workshopid/modules/:moduleid/prompts/:promptid/analytics'
 
 workshopsRouter.get('/:workshopid/modules/:moduleid/prompts/:promptid', authenticateToken, async (req, res, next) => {
     try {
-        if (req.user.user_type === 'guest') {
-            return res.status(403).json({ error: 'Create an account to view community responses.' });
-        }
         const { workshopid, moduleid, promptid } = req.params;
         const prompt = await getPromptContext(connection, promptid);
         if (!promptMatchesRoute(prompt, workshopid, moduleid)) {
             return res.status(404).json({ error: 'Prompt not found in this module' });
         }
-        if (!req.user.is_admin && !await hasAnsweredPrompt(connection, req.user.user_id, promptid)) {
+        if (req.user.user_type === 'guest' && !isArchivedPrompt(prompt)) {
+            return res.status(403).json({ error: 'Create an account to view community responses.' });
+        }
+        if (!req.user.is_admin && !isArchivedPrompt(prompt) && !await hasAnsweredPrompt(connection, req.user.user_id, promptid)) {
             return res.status(403).json({ error: 'Respond to this prompt before viewing community responses.' });
         }
         const [promptResponses] = await connection.query(
             `SELECT wr.workshop_response_content, wr.workshop_prompt_id, wr.workshop_response_id,
-                    wr.workshop_response_acceptance, wr.workshop_response_created,
+                    wr.workshop_response_acceptance, wr.moderation_status, wr.workshop_response_created,
                     wr.user_id, u.username, u.first_name, u.last_name
              FROM workshop_responses wr JOIN users u ON wr.user_id = u.user_id
              WHERE wr.workshop_prompt_id = ? ${req.user.is_admin ? '' : 'AND wr.workshop_response_acceptance = 1'}`,
@@ -665,7 +620,13 @@ workshopsRouter.get('/:workshopid/modules/:moduleid/prompts/:promptid', authenti
         );
         console.log('User ID:', req.user?.user_id, 'Role:', req.user?.is_admin);
         console.log('Prompt responses count:', promptResponses.length);
-        res.set('Cache-Control','no-store').status(200).json(promptResponses);
+        const visibleResponses = req.user.user_type === 'guest'
+            ? promptResponses.map((row) => ({
+                workshop_response_content: row.workshop_response_content,
+                workshop_response_acceptance: row.workshop_response_acceptance,
+            }))
+            : promptResponses;
+        res.set('Cache-Control','no-store').status(200).json(visibleResponses);
     } catch (error) {
         console.error(`[error] GET /prompts/${req.params.promptid} responses:`, error.message);
         res.status(500).send(error);
@@ -894,8 +855,9 @@ workshopsRouter.put('/:workshopid/modules/:moduleid', authenticateTokenAdmin, as
     try {
         const { moduleid, workshopid } = req.params;
         const { newStatus } = req.body;
-        const [response] = await connection.query('UPDATE workshop_modules SET workshop_module_status = ? WHERE workshop_module_id = ?', [newStatus, moduleid]);
-        console.log(`[module] status changed (admin): moduleId=${moduleid}, workshopId=${workshopid}, newStatus=${newStatus}, adminUserId=${req.user.user_id}, affectedRows=${response.affectedRows}`);
+        const result = await changeModuleStatus(connection, { moduleId: moduleid, workshopId: workshopid, newStatus,
+            actorUserId: req.user.user_id, requestId: req.requestId });
+        if (result.error) return res.status(result.status).json({ error: result.error });
         res.status(201).send(`Workshop with id of ${workshopid} status changed to: ${newStatus}`);
     } catch (error) {
         console.error(`[error] PUT module status:`, error.message);
@@ -923,21 +885,23 @@ workshopsRouter.post('/:workshopid/modules/:moduleid/prompts/:promptid/response'
       const { workshopid, moduleid, promptid } = req.params;
       const { workshop_response_content } = req.body;
       const user_id = req.user.user_id;
-      const saved = await saveOpenPromptResponse({
+      const saved = await saveOpenPromptResponse(connection, {
         workshopId: workshopid, moduleId: moduleid, promptId: promptid,
-        userId: user_id, content: workshop_response_content,
+        userId: user_id, content: workshop_response_content, requestId: req.requestId, isAdmin: req.user.is_admin,
       });
       if (saved.error) return res.status(saved.status).json({ ok: false, error: saved.error });
       const rsvpResult = await ensureWorkshopRsvpForCompletedPrompts({
+            requestId: req.requestId,
         connection, notificationQueue, userId: user_id, workshopId: workshopid,
       });
       return res.status(201).json({
         ok: true, prompt_id: saved.promptId, revised: saved.revised,
+        moderationStatus: saved.moderationStatus,
         rsvpCreated: rsvpResult.created,
       });
     } catch (error) {
-      console.error('Submit response error:', error);
-      return res.status(500).json({ ok: false, error: error.code || String(error) });
+      console.error('[response] save failed', { requestId: req.requestId });
+      return res.status(500).json({ ok: false, error: 'Unable to save response', requestId: req.requestId });
     }
   });
 
@@ -956,28 +920,36 @@ workshopsRouter.get('/:workshopid/modules/:moduleid', authenticateTokenAdmin, as
 workshopsRouter.patch('/:responseId/response/acceptance', authenticateTokenAdmin, async (req, res) => {
     try {
       const { responseId } = req.params;
-      let { acceptance } = req.body; // can be true/false or 0/1
-  
-      const val = acceptance === true || acceptance === 1 || acceptance === "1" ? 1 : 0;
-  
-      const [result] = await connection.execute(
-        'UPDATE workshop_responses SET workshop_response_acceptance = ? WHERE workshop_response_id = ?',
-        [val, responseId]
-      );
-  
-      if (result.affectedRows === 0) {
-        return res.status(404).json({ message: 'Response not found' });
+      const requested = req.body?.moderationStatus;
+      const legacy = req.body?.acceptance;
+      const status = requested ?? (legacy === true || legacy === 1 || legacy === '1' ? 'approved'
+        : legacy === false || legacy === 0 || legacy === '0' ? 'declined' : null);
+      if (!['pending', 'approved', 'declined'].includes(status)) {
+        return res.status(400).json({ message: 'Valid moderationStatus is required' });
       }
-  
-      console.log(`[moderation] response ${val ? 'approved' : 'declined'}: responseId=${responseId}, adminUserId=${req.user.user_id}, affectedRows=${result.affectedRows}`);
+
+      const result = await moderateResponse(connection, {
+        responseId, status, actorUserId: req.user.user_id, requestId: req.requestId,
+      });
+      if (result.error) return res.status(result.status).json({ message: result.error });
+
+      if (status === 'declined' && result.changed) {
+        try {
+          await notificationQueue.add('responseDeclined', { responseId: Number(responseId) });
+        } catch (error) {
+          console.error(`[moderation] decline notice queue failed: responseId=${responseId}`, error.message);
+        }
+      }
       return res.status(200).json({
         responseId: Number(responseId),
-        accepted: !!val,
-        message: val ? 'Approved' : 'Declined'
+        accepted: status === 'approved',
+        moderationStatus: result.moderationStatus,
+        changed: result.changed,
+        message: status === 'approved' ? 'Approved' : status === 'declined' ? 'Declined' : 'Pending review',
       });
     } catch (err) {
-        console.error(`[error] PATCH response acceptance: responseId=${req.params.responseId}`, err.message);
-        return res.status(500).json({ message: 'Server error', error: String(err) });
+        console.error('[moderation] update failed', { requestId: req.requestId });
+        return res.status(500).json({ message: 'Unable to update moderation', requestId: req.requestId });
       }
     });
 
@@ -987,6 +959,37 @@ workshopsRouter.patch('/:responseId/response/acceptance', authenticateTokenAdmin
 /// ADMIN AUTOMATION LEVEL
 ///
 ///
+
+workshopsRouter.post('/:workshopid/modules/:moduleid/prompts/:promptid/ai-analysis', authenticateTokenAdmin, async (req, res) => {
+    try {
+        const { workshopid, moduleid, promptid } = req.params;
+        const prompt = await getPromptContext(connection, promptid);
+        if (!promptMatchesRoute(prompt, workshopid, moduleid)) {
+            return res.status(404).json({ error: 'Prompt not found in this module' });
+        }
+        if (!['processing', 'completed'].includes(prompt.moduleStatus)) {
+            return res.status(409).json({ error: 'AI analysis is available during processing or after completion.' });
+        }
+        if (![4, 6, 8].includes(Number(prompt.templateId))) {
+            return res.status(422).json({ error: 'This prompt template does not support AI analysis.' });
+        }
+
+        const [[{ acceptedCount }]] = await connection.query(
+            `SELECT COUNT(*) AS acceptedCount FROM workshop_responses
+             WHERE workshop_prompt_id = ? AND workshop_response_acceptance = 1`,
+            [promptid]
+        );
+        if (Number(acceptedCount) === 0) {
+            return res.status(409).json({ error: 'Approve a response before requesting AI analysis.' });
+        }
+
+        const job = await queueManualAiAnalysis(aiAnalysisQueue, { promptId: promptid, templateId: prompt.templateId });
+        return res.status(202).json({ promptId: Number(promptid), jobId: job.id, status: 'queued' });
+    } catch (error) {
+        console.error(`[error] POST manual AI analysis: promptId=${req.params.promptid}`, error.message);
+        return res.status(503).json({ error: 'Could not queue AI analysis.' });
+    }
+});
 
 workshopsRouter.post('/:workshopid/modules/:moduleid/prompts/:promptid/automated', authenticateTokenAdmin, async (req, res, next) => {
     try {
@@ -1013,15 +1016,17 @@ workshopsRouter.post('/:workshopid/modules/:moduleid/prompts/:promptid/automated
             // so they flow straight into analytics.
             insertQuery = `
                 INSERT INTO workshop_responses
-                    (workshop_response_content, user_id, workshop_prompt_id, workshop_response_created, workshop_response_acceptance)
-                VALUES (?, ?, ?, ?, 1)
+                    (workshop_response_content, user_id, workshop_prompt_id, workshop_response_created,
+                     workshop_response_acceptance, moderation_status)
+                VALUES (?, ?, ?, ?, 1, 'approved')
             `;
             insertParams = [content, user_id, promptid, workshop_response_created];
         } else {
             insertQuery = `
                 INSERT INTO workshop_responses
-                    (workshop_response_content, user_id, workshop_prompt_id, workshop_response_acceptance)
-                VALUES (?, ?, ?, 1)
+                    (workshop_response_content, user_id, workshop_prompt_id,
+                     workshop_response_acceptance, moderation_status)
+                VALUES (?, ?, ?, 1, 'approved')
             `;
             insertParams = [content, user_id, promptid];
         }
@@ -1034,6 +1039,7 @@ workshopsRouter.post('/:workshopid/modules/:moduleid/prompts/:promptid/automated
         // user completion flows or a separate batch-RSVP script.
         if (!testing) {
             const rsvpResult = await ensureWorkshopRsvpForCompletedPrompts({
+            requestId: req.requestId,
                 connection,
                 notificationQueue,
                 userId: user_id,

@@ -1,18 +1,13 @@
-// import { generateEmailDecorations } from './svgAssets.js';
+import { renderEmail } from './emailLayout.js';
 
-export function showcaseRsvpUnconfirmedEmail({ userName, showcaseName, showcaseDate, showcaseLocation, confirmUrl, userId }) {
-  const subject = `[TEST] SHOWCASE_RSVP_UNCONFIRMED — ${showcaseName}`;
-
-  const html = `<!DOCTYPE html>
-<html><head><meta charset="utf-8"/></head>
-<body style="margin:0;padding:20px;font-family:Arial,sans-serif;">
-  <h2>Template: SHOWCASE_RSVP_UNCONFIRMED</h2>
-  <p><strong>User:</strong> ${userName} (ID ${userId})</p>
-  <p><strong>Showcase:</strong> ${showcaseName}</p>
-  <p><strong>Date:</strong> ${showcaseDate}</p>
-  <p><strong>Location:</strong> ${showcaseLocation}</p>
-  <p><a href="${confirmUrl}">Confirm RSVP</a></p>
-</body></html>`;
-
-  return { subject, html };
+export function showcaseRsvpUnconfirmedEmail({ showcaseName, showcaseDate, showcaseLocation, confirmUrl, userId }) {
+  return renderEmail({
+    subject: `Confirm your showcase RSVP — ${showcaseName}`,
+    preheader: 'Review your showcase RSVP in the portal.',
+    title: 'Showcase RSVP awaiting confirmation',
+    paragraphs: ['Your RSVP is ready to review. Open the portal for the current status and details.'],
+    details: [['Showcase', showcaseName], ['Date', showcaseDate], ['Location', showcaseLocation]],
+    action: { label: 'View showcase', url: confirmUrl },
+    family: 'showcase', seed: `${userId}:${showcaseName}:rsvp`,
+  });
 }

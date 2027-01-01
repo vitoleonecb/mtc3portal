@@ -1,10 +1,13 @@
+import { createPaidTicket } from './services/ticketActivityService.js';
+import { bestEffortActivityRecord } from './services/activityRecorder.js';
 import express from 'express';
 import Stripe from 'stripe';
 import bcrypt from 'bcrypt';
 import { randomUUID } from 'crypto';
 import { authenticateToken, connection } from './app.js';
 import notificationQueue from './queues/notificationQueue.js';
-import { isValidShowcaseTicketPayment, SHOWCASE_TICKET_AMOUNT } from './services/showcaseTicketPayment.js';
+import { isValidShowcaseTicketPayment } from './services/showcaseTicketPayment.js';
+import { getOrCreateTicketPayment, TicketPurchaseConflict } from './services/showcaseTicketAttempt.js';
 
 let _stripe;
 function getStripe() {
@@ -14,6 +17,20 @@ function getStripe() {
 
 export const stripeRouter = express.Router();
 const SALT_ROUNDS = 10;
+
+async function recordPaymentRejection(req, source, reason, userId, showcaseId = req.params.showcaseId) {
+    const id = value => Number.isSafeInteger(Number(value)) && Number(value) > 0 ? Number(value) : undefined;
+    await bestEffortActivityRecord({ eventType: 'payment.confirmation_rejected',
+        actorKind: req.user ? (req.user.is_admin ? 'admin' : 'user') : source === 'webhook' ? 'system' : 'anonymous',
+        actorUserId: req.user?.user_id, userId: id(userId), showcaseId: id(showcaseId),
+        requestId: req.requestId, metadata: { source, reason } });
+}
+async function notifyCreatedTicket(result, showcaseId, userId) {
+    if (!result.created) return;
+    try { await notificationQueue.add('showcaseTicket', { showcaseId: Number(showcaseId), userId: Number(userId), ticketId: result.ticket.ticket_id }); }
+    catch { console.error('[ticket] notice enqueue failed'); }
+}
+
 
 // ────────────────────────────────────────────────────────────
 // Helper: get-or-create a Stripe Customer for the current user
@@ -74,19 +91,33 @@ async function getOrCreateGuestUserByEmail(email) {
     const guestUsername = `guest_${randomUUID().slice(0, 8)}`;
     const tempPassword = await bcrypt.hash(randomUUID(), SALT_ROUNDS);
 
-    const [insertResult] = await connection.query(
-        `INSERT INTO users (username, email, first_name, last_name, user_password, user_type, user_phone)
-         VALUES (?, ?, ?, ?, ?, 'guest', '0000000000')`,
-        [guestUsername, normalizedEmail, emailPrefix, '', tempPassword]
-    );
-
-    return { userId: insertResult.insertId, email: normalizedEmail };
+    try {
+        const [insertResult] = await connection.query(
+            `INSERT INTO users (username, email, first_name, last_name, user_password, user_type, user_phone)
+             VALUES (?, ?, ?, ?, ?, 'guest', '0000000000')`,
+            [guestUsername, normalizedEmail, emailPrefix, '', tempPassword]
+        );
+        return { userId: insertResult.insertId, email: normalizedEmail };
+    } catch (error) {
+        if (error.code !== 'ER_DUP_ENTRY') throw error;
+        const [[existing]] = await connection.query(
+            'SELECT user_id, user_type FROM users WHERE email = ? LIMIT 1', [normalizedEmail]
+        );
+        if (!existing) throw error;
+        if (existing.user_type !== 'guest') {
+            return {
+                error: 'An account with this email already exists. Please log in to buy this ticket.',
+                status: 409, existingUser: true,
+            };
+        }
+        return { userId: existing.user_id, email: normalizedEmail };
+    }
 }
 
 async function getTicketableShowcase(showcaseId) {
     const [[showcase]] = await connection.query(
         `SELECT showcase_id, showcase_date,
-                (showcase_date > NOW()) AS ticket_sales_open
+                (showcase_date > UTC_TIMESTAMP()) AS ticket_sales_open
          FROM showcases
          WHERE showcase_id = ?`,
         [showcaseId]
@@ -103,17 +134,17 @@ async function getTicketableShowcase(showcaseId) {
 
 async function getVerifiedTicketPayment(paymentIntentId, showcaseId, userId) {
     if (typeof paymentIntentId !== 'string' || !/^pi_[A-Za-z0-9]+$/.test(paymentIntentId)) {
-        return { error: 'A valid payment reference is required.', status: 400 };
+        return { error: 'A valid payment reference is required.', status: 400, reason: 'invalid_reference' };
     }
     let intent;
     try {
         intent = await getStripe().paymentIntents.retrieve(paymentIntentId);
     } catch (error) {
-        console.warn('Ticket payment lookup failed:', error.message);
-        return { error: 'Payment could not be verified.', status: 422 };
+        console.warn('[ticket] payment lookup failed');
+        return { error: 'Payment could not be verified.', status: 422, reason: 'lookup_failed' };
     }
     if (!isValidShowcaseTicketPayment(intent, showcaseId, userId)) {
-        return { error: 'Payment is not complete for this ticket.', status: 422 };
+        return { error: 'Payment is not complete for this ticket.', status: 422, reason: 'payment_mismatch' };
     }
     return { intent };
 }
@@ -240,32 +271,16 @@ stripeRouter.post('/buy-ticket/:showcaseId', authenticateToken, async (req, res)
             return res.status(showcaseResult.status).json({ error: showcaseResult.error });
         }
 
-        // A cancelled row still occupies the one-ticket-per-user database key.
-        const [[existingTicket]] = await connection.query(
-            'SELECT ticket_id FROM showcase_tickets WHERE showcase_id = ? AND user_id = ?',
-            [showcaseId, userId]
-        );
-        if (existingTicket) {
-            return res.status(409).json({ error: 'A ticket record already exists for this showcase. Contact the team before purchasing again.' });
-        }
-
-        const customerId = await getOrCreateStripeCustomer(userId, email);
-
-        const paymentIntent = await getStripe().paymentIntents.create({
-            amount: SHOWCASE_TICKET_AMOUNT, // $30.00
-            currency: 'usd',
-            customer: customerId,
-            metadata: {
-                type: 'showcase_ticket',
-                showcase_id: String(showcaseId),
-                user_id: String(userId),
-            },
+        const paymentIntent = await getOrCreateTicketPayment({
+            pool: connection, stripe: getStripe(), showcaseId, userId,
+            getCustomerId: () => getOrCreateStripeCustomer(userId, email),
         });
 
         return res.status(200).json({
             clientSecret: paymentIntent.client_secret,
         });
     } catch (error) {
+        if (error instanceof TicketPurchaseConflict) return res.status(409).json({ error: error.message });
         console.error('buy-ticket error:', error);
         return res.status(500).json({ error: 'Failed to create payment' });
     }
@@ -294,27 +309,10 @@ stripeRouter.post('/public/buy-ticket/:showcaseId', async (req, res) => {
             });
         }
 
-        const [[existingTicket]] = await connection.query(
-            'SELECT ticket_id FROM showcase_tickets WHERE showcase_id = ? AND user_id = ?',
-            [showcaseId, guest.userId]
-        );
-        if (existingTicket) {
-            return res.status(409).json({ error: 'This email already has a ticket record for this showcase. Contact the team before purchasing again.' });
-        }
-
-        const customerId = await getOrCreateStripeCustomer(guest.userId, guest.email);
-
-        const paymentIntent = await getStripe().paymentIntents.create({
-            amount: SHOWCASE_TICKET_AMOUNT,
-            currency: 'usd',
-            customer: customerId,
-            receipt_email: guest.email,
-            metadata: {
-                type: 'showcase_ticket',
-                showcase_id: String(showcaseId),
-                user_id: String(guest.userId),
-                email: guest.email,
-            },
+        const paymentIntent = await getOrCreateTicketPayment({
+            pool: connection, stripe: getStripe(), showcaseId, userId: guest.userId,
+            email: guest.email,
+            getCustomerId: () => getOrCreateStripeCustomer(guest.userId, guest.email),
         });
 
         return res.status(200).json({
@@ -323,6 +321,7 @@ stripeRouter.post('/public/buy-ticket/:showcaseId', async (req, res) => {
             email: guest.email,
         });
     } catch (error) {
+        if (error instanceof TicketPurchaseConflict) return res.status(409).json({ error: error.message });
         console.error('public buy-ticket error:', error);
         return res.status(500).json({ error: 'Failed to create payment' });
     }
@@ -342,31 +341,19 @@ stripeRouter.post('/confirm-ticket/:showcaseId', authenticateToken, async (req, 
         const { paymentIntentId } = req.body;
 
         const payment = await getVerifiedTicketPayment(paymentIntentId, showcaseId, userId);
-        if (payment.error) return res.status(payment.status).json({ error: payment.error });
-
-        // Check for existing non-cancelled ticket
-        const [[existing]] = await connection.query(
-            'SELECT ticket_id, ticket_status, ticket_type FROM showcase_tickets WHERE showcase_id = ? AND user_id = ? AND ticket_status != "cancelled"',
-            [showcaseId, userId]
-        );
-        if (existing) {
-            return res.status(200).json({ ticket: existing });
+        if (payment.error) {
+            await recordPaymentRejection(req, 'api', payment.reason, userId);
+            return res.status(payment.status).json({ error: payment.error });
         }
 
-        const [result] = await connection.query(
-            `INSERT IGNORE INTO showcase_tickets
-                (showcase_id, user_id, ticket_type, ticket_status, stripe_payment_intent_id, price_paid)
-             VALUES (?, ?, 'one_off', 'confirmed', ?, 30.00)`,
-            [showcaseId, userId, payment.intent.id]
-        );
-
-        if (result.affectedRows === 0) {
+        const result = await createPaidTicket(connection, { showcaseId, userId, intent: payment.intent,
+            actorKind: req.user.is_admin ? 'admin' : 'user', actorUserId: userId, source: 'api', requestId: req.requestId });
+        if (result.conflict) {
+            await recordPaymentRejection(req, 'api', 'ticket_conflict', userId);
             return res.status(409).json({ error: 'A ticket record already exists for this showcase.' });
         }
-
-        return res.status(201).json({
-            ticket: { ticket_id: result.insertId, ticket_status: 'confirmed', ticket_type: 'one_off' }
-        });
+        await notifyCreatedTicket(result, showcaseId, userId);
+        return res.status(result.created ? 201 : 200).json({ ticket: result.ticket });
     } catch (error) {
         console.error('confirm-ticket error:', error);
         res.status(500).json({ error: 'Internal Server Error' });
@@ -384,59 +371,41 @@ stripeRouter.post('/public/confirm-ticket/:showcaseId', async (req, res) => {
         const normalizedEmail = normalizeEmail(email);
         if (!isValidEmail(normalizedEmail) || typeof paymentIntentId !== 'string'
             || !/^pi_[A-Za-z0-9]+$/.test(paymentIntentId)) {
+            await recordPaymentRejection(req, 'public', 'invalid_reference');
             return res.status(400).json({ error: 'Valid email and payment reference are required.' });
         }
         let intent;
         try {
             intent = await getStripe().paymentIntents.retrieve(paymentIntentId);
         } catch (error) {
-            console.warn('Ticket payment lookup failed:', error.message);
+            console.warn('[ticket] payment lookup failed');
+            await recordPaymentRejection(req, 'public', 'lookup_failed');
             return res.status(422).json({ error: 'Payment could not be verified.' });
         }
         const userId = Number(intent.metadata?.user_id);
         if (!Number.isInteger(userId) || userId <= 0
             || normalizeEmail(intent.metadata?.email) !== normalizedEmail
             || !isValidShowcaseTicketPayment(intent, showcaseId, userId)) {
+            await recordPaymentRejection(req, 'public', 'payment_mismatch');
             return res.status(422).json({ error: 'Payment is not complete for this ticket.' });
         }
         const [[guest]] = await connection.query(
-            'SELECT user_id AS userId FROM users WHERE user_id = ? AND email = ? LIMIT 1',
+            'SELECT user_id AS userId, user_type FROM users WHERE user_id = ? AND email = ? LIMIT 1',
             [userId, normalizedEmail]
         );
-        if (!guest) return res.status(422).json({ error: 'Payment owner could not be verified.' });
-
-        const [[existing]] = await connection.query(
-            'SELECT ticket_id, ticket_status, ticket_type FROM showcase_tickets WHERE showcase_id = ? AND user_id = ? AND ticket_status != "cancelled"',
-            [showcaseId, guest.userId]
-        );
-        if (existing) {
-            return res.status(200).json({ ticket: existing, userId: guest.userId });
+        if (!guest) {
+            await recordPaymentRejection(req, 'public', 'owner_mismatch');
+            return res.status(422).json({ error: 'Payment owner could not be verified.' });
         }
 
-        const [result] = await connection.query(
-            `INSERT IGNORE INTO showcase_tickets
-                (showcase_id, user_id, ticket_type, ticket_status, stripe_payment_intent_id, price_paid)
-             VALUES (?, ?, 'one_off', 'confirmed', ?, 30.00)`,
-            [showcaseId, guest.userId, intent.id]
-        );
-
-        if (result.affectedRows === 0) {
+        const result = await createPaidTicket(connection, { showcaseId, userId: guest.userId, intent,
+            actorKind: guest.user_type === 'guest' ? 'guest' : 'user', actorUserId: guest.userId, source: 'public', requestId: req.requestId });
+        if (result.conflict) {
+            await recordPaymentRejection(req, 'public', 'ticket_conflict', guest.userId);
             return res.status(409).json({ error: 'A ticket record already exists for this showcase.' });
         }
-
-        try {
-            await notificationQueue.add('showcaseTicket', {
-                showcaseId: Number(showcaseId),
-                userId: guest.userId,
-            });
-        } catch (notifErr) {
-            console.error('Failed to enqueue showcaseTicket:', notifErr.message);
-        }
-
-        return res.status(201).json({
-            userId: guest.userId,
-            ticket: { ticket_id: result.insertId, ticket_status: 'confirmed', ticket_type: 'one_off' },
-        });
+        await notifyCreatedTicket(result, showcaseId, guest.userId);
+        return res.status(result.created ? 201 : 200).json({ userId: guest.userId, ticket: result.ticket });
     } catch (error) {
         console.error('public confirm-ticket error:', error);
         res.status(500).json({ error: 'Internal Server Error' });
@@ -580,36 +549,19 @@ stripeRouter.post('/webhook', async (req, res) => {
             // ── One-off ticket payment succeeded ──────────────
             case 'payment_intent.succeeded': {
                 const pi = event.data.object;
-
                 if (pi.metadata?.type !== 'showcase_ticket') break;
-
                 const showcaseId = Number(pi.metadata.showcase_id);
                 const userId = Number(pi.metadata.user_id);
-                if (!Number.isInteger(showcaseId) || showcaseId <= 0
-                    || !Number.isInteger(userId) || userId <= 0
+                if (!Number.isSafeInteger(showcaseId) || showcaseId <= 0
+                    || !Number.isSafeInteger(userId) || userId <= 0
                     || !isValidShowcaseTicketPayment(pi, showcaseId, userId)) {
-                    console.warn('[webhook] ignored invalid showcase ticket payment:', pi.id);
+                    await recordPaymentRejection(req, 'webhook', 'payment_mismatch');
                     break;
                 }
-
-                // Idempotent insert (UNIQUE KEY on showcase_id + user_id)
-                const [insertResult] = await connection.query(
-                    `INSERT IGNORE INTO showcase_tickets
-                        (showcase_id, user_id, ticket_type, ticket_status, stripe_payment_intent_id, price_paid)
-                     VALUES (?, ?, 'one_off', 'confirmed', ?, 30.00)`,
-                    [showcaseId, userId, pi.id]
-                );
-                console.log(`[webhook] payment_intent.succeeded — ticket created for showcase ${showcaseId}, user ${userId}`);
-
-                // Notify user about their new ticket
-                if (insertResult.affectedRows > 0) {
-                    try {
-                        await notificationQueue.add('showcaseTicket', { showcaseId, userId });
-                        console.log(`[queue] enqueued: queue=notification, jobName=showcaseTicket, showcaseId=${showcaseId}, userId=${userId}`);
-                    } catch (notifErr) {
-                        console.error('Failed to enqueue showcaseTicket notification:', notifErr.message);
-                    }
-                }
+                const result = await createPaidTicket(connection, { showcaseId, userId, intent: pi,
+                    actorKind: 'system', source: 'webhook', requestId: req.requestId });
+                if (result.conflict) await recordPaymentRejection(req, 'webhook', 'ticket_conflict', userId, showcaseId);
+                await notifyCreatedTicket(result, showcaseId, userId);
                 break;
             }
 
@@ -617,8 +569,11 @@ stripeRouter.post('/webhook', async (req, res) => {
                 console.log(`[webhook] Unhandled event type: ${event.type}`);
         }
     } catch (err) {
-        console.error(`[webhook] Error processing ${event.type}:`, err);
-        // Still return 200 so Stripe doesn't retry
+        console.error('[webhook] processing failed', { requestId: req.requestId });
+        // A paid-ticket/history rollback must be retried; never acknowledge a
+        // verified payment as handled when its ticket was not committed.
+        if (event.type === 'payment_intent.succeeded') return res.status(500).json({ error: 'Ticket processing failed' });
+        // Preserve the existing response behavior for unrelated subscription events.
     }
 
     return res.status(200).json({ received: true });

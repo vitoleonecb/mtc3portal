@@ -31,6 +31,7 @@ test('registration link retains workshop identity for local answer import', () =
   assert.equal(url.searchParams.get('previewWorkshopId'), '42');
   assert.equal(verifyGuestWorkshopToken(token, 'test-secret').email, 'visitor+test@example.test');
   assert.equal(verifyGuestWorkshopToken(token, 'test-secret').workshopId, 42);
+  assert.equal(verifyGuestWorkshopToken(token, 'test-secret').emailOwnershipProof, true);
   assert.equal(verifyGuestWorkshopToken(token, 'wrong-secret'), null);
   assert.equal(verifyGuestWorkshopToken('bad-token', 'test-secret'), null);
   const expired = jwt.sign({ purpose: 'guest_workshop', userId: 9, email: 'visitor@example.test', workshopId: 42 }, 'test-secret', { expiresIn: -1 });

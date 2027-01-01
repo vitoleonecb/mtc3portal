@@ -1252,11 +1252,45 @@ export function WorkshopMaterialsEditor() {
   const [dropDownReset, setDropDownReset] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [submissionSuccess, setSubmissionSuccess] = useState(false);
+  const [editorAccess, setEditorAccess] = useState(null);
 
   const [selectedModuleId, setSelectedModuleId] = useState(null);
   const [selectedPromptId, setSelectedPromptId] = useState(null);
 
   const accessToken = localStorage.getItem("accessToken");
+
+  useEffect(() => {
+    const controller = new AbortController();
+    setEditorAccess(null);
+    axios.get(`${import.meta.env.VITE_API_URL}/materials/workshops/${workshopId}/editor`, {
+      headers: { Authorization: `Bearer ${accessToken}` },
+      signal: controller.signal,
+    }).then(({ data }) => {
+      if (controller.signal.aborted) return;
+      setMaterialsList((Array.isArray(data) ? data : []).map((row) => {
+        let content = {};
+        try {
+          content = typeof row.content_json === "string"
+            ? JSON.parse(row.content_json) : row.content_json || {};
+        } catch {
+          content = {};
+        }
+        return {
+          material_id: row.material_id,
+          material_type: row.material_type,
+          title: row.title,
+          content,
+        };
+      }));
+      setMaterialIndex(0);
+      setEditorAccess(true);
+    }).catch((error) => {
+      if (!controller.signal.aborted) {
+        setEditorAccess(error?.response?.data?.error || "Materials cannot be prepared right now.");
+      }
+    });
+    return () => controller.abort();
+  }, [workshopId, accessToken]);
 
   useEffect(() => {
     const fetchWorkshop = async () => {
@@ -1282,35 +1316,47 @@ export function WorkshopMaterialsEditor() {
   }, [workshopId, accessToken]);
 
   useEffect(() => {
+    if (editorAccess !== true) {
+      setSubmitHandler(null);
+      return;
+    }
     setSubmitHandler(() => handleSubmit);
     return () => setSubmitHandler(null);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [materialsList, materialIndex]);
+  }, [materialsList, materialIndex, editorAccess]);
 
   const handleSubmit = async () => {
     if (!materialsList.length) return;
 
     setIsSubmitting(true);
     try {
-      const payload = {
-        materials: materialsList.map((m) => ({
+      const payload = materialsList.map((m) => ({
           type: m.material_type,
           title: m.title || "",
           // Materials are workshop-level only; no module association.
           content: m.content,
-        })),
-      };
-
-      await axios.post(
-        `${import.meta.env.VITE_API_URL}/materials/workshops/${workshopId}`,
-        payload,
-        {
+      }));
+      const config = {
           headers: {
             "Content-Type": "application/json",
             Authorization: `Bearer ${accessToken}`,
           },
+      };
+      for (const [index, material] of materialsList.entries()) {
+        if (material.material_id) {
+          await axios.put(
+            `${import.meta.env.VITE_API_URL}/materials/${material.material_id}`,
+            payload[index], config
+          );
         }
-      );
+      }
+      const newMaterials = payload.filter((_, index) => !materialsList[index].material_id);
+      if (newMaterials.length) {
+        await axios.post(
+          `${import.meta.env.VITE_API_URL}/materials/workshops/${workshopId}`,
+          { materials: newMaterials }, config
+        );
+      }
 
       setSubmissionSuccess(true);
     } catch (error) {
@@ -1382,6 +1428,7 @@ export function WorkshopMaterialsEditor() {
     }
 
     const commonProps = {
+      key: m.material_id || `${materialIndex}:${m.material_type}`,
       savedData: {
         title: m.title,
         ...m.content,
@@ -1417,6 +1464,12 @@ export function WorkshopMaterialsEditor() {
     return <div>Materials saved for this workshop.</div>;
   }
 
+  if (editorAccess !== true) {
+    return <div className="workshopAccessGate" role="status">
+      {editorAccess === null ? "Checking materials access…" : editorAccess}
+    </div>;
+  }
+
   return (
     <div className="WorkshopMaterialsLayout">
       <div className="WorkshopMaterialsEditorPane">
@@ -1428,11 +1481,13 @@ export function WorkshopMaterialsEditor() {
               : `Create materials for workshop ${workshopId}`
           }
         />
-        <DropDown
-          reset={dropDownReset}
-          onSelect={handleMaterialTypeSelect}
-          options={["Script", "Beats", "Experiments", "Warm Ups"]}
-        />
+        {!materialsList[materialIndex] && (
+          <DropDown
+            reset={dropDownReset}
+            onSelect={handleMaterialTypeSelect}
+            options={["Script", "Beats", "Experiments", "Warm Ups"]}
+          />
+        )}
         {materialsList[materialIndex] && renderMaterialForm()}
         <ModuleNavigator
           backActive={isFirst}

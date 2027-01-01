@@ -14,6 +14,7 @@ export function WorkshopReviewPanel({
   const [prompts, setPrompts] = useState([]);
   const [responses, setResponses] = useState([]);
   const [currentPrompt, setCurrentPrompt] = useState(null);
+  const [responseRefresh, setResponseRefresh] = useState(0);
 
   const accessToken = localStorage.getItem("accessToken");
 
@@ -98,7 +99,7 @@ export function WorkshopReviewPanel({
 
     fetchResponses();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [selectedPromptId, selectedModuleId, workshopId]);
+  }, [selectedPromptId, selectedModuleId, workshopId, prompts, responseRefresh]);
 
   const handleModuleSelect = (_label, index) => {
     const module = modules[index];
@@ -132,10 +133,14 @@ export function WorkshopReviewPanel({
       <div className="WorkshopReviewContent">
         {currentPrompt && (
           <ResponseProcessor
+            workshopId={workshopId}
+            moduleId={selectedModuleId}
             promptId={currentPrompt.workshop_prompt_id}
             allResponses={responses}
             templateId={currentPrompt.prompt_template_id}
             isAdmin={true}
+            onModerationChange={() => setResponseRefresh(value => value + 1)}
+            moduleStatus={modules.find((module) => String(module.workshop_module_id) === String(selectedModuleId))?.workshop_module_status}
             promptOptions={currentPrompt.workshop_prompt_options}
             currentUserResponseId={null}
             currentUserName={"Admin"}
