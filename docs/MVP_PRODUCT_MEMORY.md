@@ -147,7 +147,7 @@ The MVP should support a complete public-to-member journey:
   - short response prompts;
   - script notation prompts;
   - drag-and-drop prompts.
-- AI analysis should be manually triggered by an admin, not automatically queued for every prompt during module processing.
+- AI analysis should be manually triggered by an admin, not automatically queued for every prompt during module processing. Eligible admin prompt and materials-review views offer Request AI analysis and Refresh results, with approval required before requesting. A new request can retry a failed analysis job; concurrent requests share the same queued/running job.
 - Formulaic analytics should remain available for structured prompt types where appropriate.
 - AI output should be treated as analysis support, not automatic moderation authority for MVP.
 

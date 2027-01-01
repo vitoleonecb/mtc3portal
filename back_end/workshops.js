@@ -1,5 +1,6 @@
 import { changeModuleStatus } from './services/moduleActivityService.js';
 import express from 'express';
+import { queueManualAiAnalysis } from './services/manualAiAnalysis.js';
 import { saveOpenPromptResponse, moderateResponse } from './services/responseActivityService.js';
 import jwt from 'jsonwebtoken';
 import moduleQueue from './queues/moduleQueue.js';
@@ -982,11 +983,7 @@ workshopsRouter.post('/:workshopid/modules/:moduleid/prompts/:promptid/ai-analys
             return res.status(409).json({ error: 'Approve a response before requesting AI analysis.' });
         }
 
-        const job = await aiAnalysisQueue.add(
-            'analyzePrompt',
-            { promptId: Number(promptid), templateId: Number(prompt.templateId) },
-            { jobId: `manual-ai-${promptid}`, removeOnComplete: true }
-        );
+        const job = await queueManualAiAnalysis(aiAnalysisQueue, { promptId: promptid, templateId: prompt.templateId });
         return res.status(202).json({ promptId: Number(promptid), jobId: job.id, status: 'queued' });
     } catch (error) {
         console.error(`[error] POST manual AI analysis: promptId=${req.params.promptid}`, error.message);

@@ -18,6 +18,11 @@ export async function changeModuleStatus(pool, { moduleId, workshopId, newStatus
     // Old/delayed jobs must not reopen a later phase. Legacy jobs without a
     // cycle row still get the expected-phase check and transactional history.
     const expected = { openModule: 'pending', processModule: 'open', completeModule: 'processing' }[jobName];
+    // A prerequisite may still be delayed or awaiting retry. Do not consume
+    // this job as stale until the module has actually reached/passed its phase.
+    if (scheduled && MODULE_PHASES.indexOf(before) < MODULE_PHASES.indexOf(expected)) {
+      return { changed: false, deferred: true, workshopId: module.workshop_id };
+    }
     const changed = before !== newStatus && (!scheduled || before === expected);
     if (changed) {
       await db.execute('UPDATE workshop_modules SET workshop_module_status = ? WHERE workshop_module_id = ?', [newStatus, moduleId]);

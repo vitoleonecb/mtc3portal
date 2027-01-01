@@ -47,10 +47,21 @@ try {
   assert.equal(await phase(), 'open');
   assert.equal((await db.query('SELECT status FROM cycle_jobs WHERE bullmq_job_id = ?', [failed.id]))[0][0].status, 'pending');
   await db.query('DROP TRIGGER fail_activity');
+  // Completion can become due while processing is still awaiting retry.
+  // It must remain scheduled, not be consumed as a stale transition.
+  const earlyCompletion = await enqueue('completeModule');
+  for (let count = 0; count < 100 && await earlyCompletion.getState() !== 'delayed'; count++) {
+    await new Promise(resolve => setTimeout(resolve, 50));
+  }
+  assert.equal(await earlyCompletion.getState(), 'delayed');
+  assert.equal(await phase(), 'open');
+  assert.equal((await db.query('SELECT status FROM cycle_jobs WHERE bullmq_job_id = ?', [earlyCompletion.id]))[0][0].status, 'pending');
   // Retry the same failed job after restoring history storage.
   await failed.retry();
   await failed.waitUntilFinished(events, 10000);
   assert.equal(await phase(), 'processing');
+  await earlyCompletion.promote();
+  await earlyCompletion.waitUntilFinished(events, 10000);
   await finish('completeModule');
   await finish('openModule');
   assert.equal(await phase(), 'completed');

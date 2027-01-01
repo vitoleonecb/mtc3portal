@@ -40,6 +40,7 @@ try {
     INSERT INTO users (user_id, username, email, user_type, email_verified) VALUES (1, 'admin', 'admin@example.invalid', 'admin', TRUE);`);
   await db.query(await readFile(new URL('../migrations/create_activity_events.sql', import.meta.url), 'utf8'));
   await db.query(await readFile(new URL('../migrations/add_activity_ticket_references.sql', import.meta.url), 'utf8'));
+  await db.query(await readFile(new URL('../migrations/create_guest_workshop_reminders.sql', import.meta.url), 'utf8'));
   const { app } = await import('../app.js');
   await import('../workers/notificationWorker.js');
   server = app.listen(0, '127.0.0.1'); await once(server, 'listening');

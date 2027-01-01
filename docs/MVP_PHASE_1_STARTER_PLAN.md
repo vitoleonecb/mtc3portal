@@ -280,3 +280,10 @@ Keep the first implementation commit narrow:
 4. scoped showcase/archive view implementation if small.
 
 Then make access policy hardening a second commit/PR-sized chunk.
+
+## PR review fixes (2027-01-01)
+
+- Scheduled lifecycle jobs arriving before their prerequisite phase remain pending and are delayed 30 seconds; retries do not consume later transitions. Jobs for phases already reached/passed and cancelled jobs remain no-ops.
+- Manual AI requests retry retained failed jobs and deduplicate concurrent requests. Eligible admin prompt and materials-review views now offer Request AI analysis and Refresh results; an approved response is required.
+- The disposable guest-journey fixture now applies the guest reminder migration.
+- Validation: 53 backend and 10 frontend tests passed; production build passed. Disposable MySQL activity, account/ticket/API and guest-journey checks passed; real Redis lifecycle tests cover early completion followed by processing recovery, and AI queue tests cover failure retry, concurrent requests and regeneration. Browser checks with mocked APIs verified admin/phase/approval gating, scoped request URL, success/error feedback and refresh. Full frontend lint remains at 116 errors and 22 warnings; the new control and modified review panel pass focused lint. No external AI, payment or notification providers were called.

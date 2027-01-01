@@ -26,7 +26,8 @@ try {
     CREATE TABLE workshops (workshop_id INT PRIMARY KEY, workshop_date DATETIME, workshop_name VARCHAR(100)) ENGINE=InnoDB;
     CREATE TABLE workshop_modules (workshop_module_id INT PRIMARY KEY, workshop_id INT, workshop_module_status VARCHAR(20), workshop_module_name VARCHAR(100)) ENGINE=InnoDB;
     CREATE TABLE workshop_prompts (workshop_prompt_id INT PRIMARY KEY, workshop_module_id INT, prompt_template_id INT) ENGINE=InnoDB;
-    CREATE TABLE workshop_responses (workshop_response_id INT PRIMARY KEY AUTO_INCREMENT, user_id INT, workshop_prompt_id INT) ENGINE=InnoDB;
+    CREATE TABLE workshop_responses (workshop_response_id INT PRIMARY KEY AUTO_INCREMENT, user_id INT, workshop_prompt_id INT,
+      workshop_response_acceptance INT DEFAULT 0) ENGINE=InnoDB;
     CREATE TABLE showcases (showcase_id INT PRIMARY KEY, showcase_date DATETIME, showcase_name VARCHAR(100)) ENGINE=InnoDB;
     CREATE TABLE showcase_tickets (ticket_id INT PRIMARY KEY AUTO_INCREMENT, showcase_id INT, user_id INT,
       ticket_type VARCHAR(20), ticket_status VARCHAR(20), price_paid DECIMAL(8,2), stripe_payment_intent_id VARCHAR(100) UNIQUE,
@@ -110,6 +111,21 @@ try {
   await moduleWorker(job('open-fixture', 'openModule'));
   assert.equal((await history('module.status_changed')).length, 5);
   assert.equal((await history('module.status_changed')).at(-1).request_id, contextId);
+
+  // Manual AI action: HTTP authorization, phase/approval gates and queue reuse.
+  // No AI worker/provider runs in this fixture.
+  await db.query("INSERT INTO workshop_modules VALUES (8,1,'open','AI fixture'); INSERT INTO workshop_prompts VALUES (30,8,4)");
+  const analysisPath = '/workshops/1/modules/8/prompts/30/ai-analysis';
+  assert.equal((await call(analysisPath, {})).status, 401);
+  assert.equal((await call(analysisPath, {}, token)).status, 403);
+  assert.equal((await call('/workshops/1/modules/2/prompts/30/ai-analysis', {}, admin)).status, 404);
+  assert.equal((await call(analysisPath, {}, admin)).status, 409);
+  await db.query("UPDATE workshop_modules SET workshop_module_status='processing' WHERE workshop_module_id=8");
+  assert.equal((await call(analysisPath, {}, admin)).status, 409);
+  await db.query('INSERT INTO workshop_responses (user_id,workshop_prompt_id,workshop_response_acceptance) VALUES (?,30,1)', [userId]);
+  const analysisRequests = await Promise.all([call(analysisPath, {}, admin), call(analysisPath, {}, admin)]);
+  assert.ok(analysisRequests.every(result => result.status === 202 && result.data.jobId === 'manual-ai-30'));
+  assert.equal(state.jobs.filter(job => job.queue === 'aiAnalysisQueue').length, 1);
 
   await db.query("INSERT INTO users (user_id,username,email,user_type,email_verified) VALUES (200,'guest','guest@example.invalid','guest',FALSE),(201,'member','member@example.invalid','user',TRUE)");
   await db.query("INSERT INTO user_subscriptions (user_id,status) VALUES (?,'active'),(201,'active')", [userId]);

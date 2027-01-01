@@ -591,6 +591,8 @@ function WorkshopPromptsContent() {
         if (!prompt) return <div>Loading...</div>;
             return (
               <ResponseProcessor
+                workshopId={workshopId}
+                moduleId={moduleId}
                 promptId={promptId}
                 allResponses={allResponses}
                 isAdmin={isAdmin}

@@ -1,6 +1,6 @@
 import { changeModuleStatus } from '../services/moduleActivityService.js';
 import { withActivityContext } from '../services/activityContext.js';
-import { Worker } from 'bullmq';
+import { Worker, DelayedError } from 'bullmq';
 import IORedis from 'ioredis';
 import dotenv from 'dotenv';
 import mysql from 'mysql2/promise';
@@ -22,7 +22,7 @@ const connection = new IORedis({ maxRetriesPerRequest: null });
 
 const moduleWorker = new Worker(
   'moduleQueue',
-  async (job) => withActivityContext({ requestId: job.data?._activity?.requestId }, async () => {
+  async (job, token) => withActivityContext({ requestId: job.data?._activity?.requestId }, async () => {
     console.log(`[moduleWorker] job: ${job.name}, id=${job.id}`);
 
     const { moduleId } = job.data;
@@ -49,6 +49,10 @@ const moduleWorker = new Worker(
     const transition = await changeModuleStatus(db, { moduleId, workshopId: job.data.workshopId,
       newStatus, jobId: job.id, jobName: job.name, requestId: job.data?._activity?.requestId });
     if (transition.error) throw new Error(transition.error);
+    if (transition.deferred) {
+      await job.moveToDelayed(Date.now() + 30000, token);
+      throw new DelayedError();
+    }
     if (!transition.changed) return;
 
     // ── Notification: module opened ──

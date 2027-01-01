@@ -25,6 +25,7 @@ import { OpenResponse,
 import { Heading1, Heading2, PromptInstruction, Completedheading, PendingHeading , OpenHeading , ProcessingHeading } from './Headings.jsx';
 import React, { useRef, useState, useEffect, useContext, createContext } from 'react';
 import axios from 'axios';
+import { ManualAiAnalysis } from './components/ManualAiAnalysis.jsx';
 import { jwtDecode } from 'jwt-decode';
 import { Link, useParams, useNavigate, Outlet, useLocation, useMatch } from 'react-router-dom';
 import { format } from 'date-fns';
@@ -645,6 +646,8 @@ function DragAndDropDistributionChart({ analyticsData, promptOptions, dotColor }
 }
 
 export function ResponseProcessor({
+  workshopId,
+  moduleId,
   promptId,
   allResponses,
   templateId,
@@ -689,6 +692,7 @@ export function ResponseProcessor({
   const [aiAnalysisData, setAiAnalysisData] = useState(null);
   const [aiAnalysisLoading, setAiAnalysisLoading] = useState(false);
   const [aiAnalysisError, setAiAnalysisError] = useState("");
+  const [analysisRefresh, setAnalysisRefresh] = useState(0);
 
   const visibleResponses = isAdmin
     ? safeResponses
@@ -897,7 +901,7 @@ export function ResponseProcessor({
     return () => {
       cancelled = true;
     };
-  }, [promptId, templateId, accessToken, moduleStatus, publicPreview, publicAnalyticsData, publicAiAnalysisData]);
+  }, [promptId, templateId, accessToken, moduleStatus, publicPreview, publicAnalyticsData, publicAiAnalysisData, analysisRefresh]);
 
   const renderCharts = () => {
     switch (templateType) {
@@ -1082,6 +1086,13 @@ export function ResponseProcessor({
               </div>
             )}
           </div>
+        )}
+
+        {!publicPreview && canShowAdminAnalysis && workshopId && moduleId && promptId && [4, 6, 8].includes(Number(templateId)) && (
+          <ManualAiAnalysis key={`${workshopId}:${moduleId}:${promptId}`}
+            workshopId={workshopId} moduleId={moduleId} promptId={promptId} accessToken={accessToken}
+            hasApprovedResponses={safeResponses.some(response => response.moderation_status === 'approved' || (!response.moderation_status && Number(response.workshop_response_acceptance) === 1))}
+            refreshing={aiAnalysisLoading} onRefresh={() => setAnalysisRefresh(value => value + 1)} />
         )}
 
         {aiAnalysisData && (

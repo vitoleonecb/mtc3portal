@@ -58,6 +58,24 @@ test('paid ticket writes reject unverified payments before starting a transactio
   await assert.rejects(createPaidTicket({ getConnection: async () => { touched = true; } }, { showcaseId: 1, userId: 2, intent: { status: 'processing' } }));
   assert.equal(touched, false);
 });
+
+test('early scheduled transitions preserve the pending cycle job for later recovery', async () => {
+  for (const [phase, jobName, newStatus] of [['pending', 'processModule', 'processing'], ['open', 'completeModule', 'completed']]) {
+    const f = fixture(async sql => sql.includes('cycle_jobs') ? [[{ status: 'pending' }]] : [[{ workshop_id: 1, workshop_module_status: phase }]]);
+    const result = await changeModuleStatus(f.pool, { workshopId: 1, moduleId: 3, newStatus, jobName, jobId: '4' });
+    assert.equal(result.deferred, true);
+    assert.equal(result.changed, false);
+    assert.deepEqual(f.trace, ['begin', 'commit', 'release']);
+  }
+});
+
+test('cancelled scheduled transitions are not deferred or revived', async () => {
+  const f = fixture(async sql => sql.includes('cycle_jobs') ? [[{ status: 'cancelled' }]] : [[{ workshop_id: 1, workshop_module_status: 'open' }]]);
+  const result = await changeModuleStatus(f.pool, { moduleId: 3, newStatus: 'completed', jobName: 'completeModule', jobId: '4' });
+  assert.equal(result.changed, false);
+  assert.equal(result.deferred, undefined);
+  assert.deepEqual(f.trace, ['begin', 'commit', 'release']);
+});
 test('ticket changes enforce ownership and status, and roll back on history failure', async () => {
   const missing = fixture(async () => [[]]);
   assert.equal((await changeTicketStatus(missing.pool, { ticketId: 1, userId: 2, action: 'confirm' })).changed, false);
