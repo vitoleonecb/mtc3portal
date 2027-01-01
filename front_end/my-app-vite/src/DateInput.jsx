@@ -283,12 +283,12 @@ export function DemoMysqlPicker() {
   return (
     <div style={{ display: 'grid', gap: 24, padding: 24, gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))' }}>
       <section>
-        <h2 style={{ fontSize: 18, fontWeight: 600, marginBottom: 8 }}>Date → MySQL DATE</h2>
+        <h2 style={{ fontSize: 18, fontWeight: 400, marginBottom: 8 }}>Date → MySQL DATE</h2>
         <MysqlDateInput mode="date" onChange={(s) => setMysql(s)} />
         <div style={{ fontSize: 14, color: '#475569', marginTop: 8 }}>MySQL: <code>{mysql || "(empty)"}</code></div>
       </section>
       <section>
-        <h2 style={{ fontSize: 18, fontWeight: 600, marginBottom: 8 }}>Date & Time → MySQL DATETIME (UTC)</h2>
+        <h2 style={{ fontSize: 18, fontWeight: 400, marginBottom: 8 }}>Date & Time → MySQL DATETIME (UTC)</h2>
         <MysqlDateInput mode="datetime" zone="America/New_York" onChange={(s) => setMysqlDT(s)} />
         <div style={{ fontSize: 14, color: '#475569', marginTop: 8 }}>MySQL: <code>{mysqlDT || "(empty)"}</code></div>
       </section>

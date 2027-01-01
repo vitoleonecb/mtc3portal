@@ -35,6 +35,7 @@ export function StripeElements({ clientSecret, children }) {
 
     if (!clientSecret) return null;
 
+    // Stripe renders in an iframe, so mirror the shared CSS shadow values here.
     const appearance = {
         theme: 'stripe',
         variables: {
@@ -48,14 +49,14 @@ export function StripeElements({ clientSecret, children }) {
             fontFamily: "-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Oxygen, Ubuntu, Cantarell, 'Fira Sans', 'Droid Sans', 'Helvetica Neue', sans-serif",
             fontWeightNormal: '300',
             fontSizeBase: '0.9rem',
-            borderRadius: '20px',
+            borderRadius: '24px',
             spacingUnit: '4px',
         },
         rules: {
             '.Input': {
                 border: '1px solid black',
-                borderRadius: '20px',
-                boxShadow: '-4px 4px black',
+                borderRadius: '24px',
+                boxShadow: '-1px 1px 0.5px black, -2px 2px 0.5px black, -3px 3px 0.5px black, -4px 4px 0.5px black',
                 padding: '0.75rem 1rem',
                 backgroundColor: '#ffffff',
                 transition: 'box-shadow 0.2s ease',
@@ -65,7 +66,7 @@ export function StripeElements({ clientSecret, children }) {
                 borderColor: 'black',
             },
             '.Input:hover': {
-                boxShadow: '-2px 2px black',
+                boxShadow: '-1px 1px 0.5px black, -2px 2px 0.5px black',
             },
             '.Label': {
                 color: '#000000',
@@ -74,8 +75,8 @@ export function StripeElements({ clientSecret, children }) {
             },
             '.Tab, .Block, .AccordionItem, .PickerItem': {
                 border: '1px solid black',
-                borderRadius: '20px',
-                boxShadow: '-4px 4px black',
+                borderRadius: '24px',
+                boxShadow: '-1px 1px 0.5px black, -2px 2px 0.5px black, -3px 3px 0.5px black, -4px 4px 0.5px black',
                 backgroundColor: '#ffffff',
                 color: '#000000',
                 transition: 'box-shadow 0.2s ease',
