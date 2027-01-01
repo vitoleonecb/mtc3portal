@@ -742,7 +742,7 @@ function CreateBeatsForm({ savedData, onChange }) {
                   key={beat.id}
                   style={{
                     border: "1px solid #000",
-                    borderRadius: 10,
+                    borderRadius: 12,
                     padding: 8,
                     marginBottom: 8,
                     backgroundColor: "#ffffff",

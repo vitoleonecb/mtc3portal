@@ -1,4 +1,4 @@
-import React, { useState, useRef, useEffect } from 'react';
+import React, { useState, useRef, useEffect, useId } from 'react';
 import { motion } from 'framer-motion';
 import { Link, useParams, useNavigate, useLocation } from 'react-router-dom';
 import { jwtDecode } from 'jwt-decode';
@@ -40,11 +40,11 @@ export function MenuBarIcon() {
     };
   
     return (
-      <div className={`menuIcon ${isMenuOpen ? 'open' : ''}`} onClick={handleClick}>
-        <div className="bar top"></div>
-        <div className="bar middle"></div>
-        <div className="bar bottom"></div>
-      </div>
+      <button type="button" aria-label={isMenuOpen ? "Close menu" : "Open menu"} className={`menuIcon ${isMenuOpen ? 'open' : ''}`} onClick={handleClick}>
+        <span className="bar top" aria-hidden="true"></span>
+        <span className="bar middle" aria-hidden="true"></span>
+        <span className="bar bottom" aria-hidden="true"></span>
+      </button>
     );
   }
 
@@ -319,17 +319,18 @@ export function ForwardArrowIcon() {
 
   const [rectFill,   setRectFill]   = useState('white');
   const [lineColor,  setLineColor]  = useState('black');
-  const [dropShadow, setDropShadow] = useState('url(#filter0_d)');
+  const shadowId = useId();
+  const [isHovered, setIsHovered] = useState(false);
 
   const handleMouseEnter = () => {
     setRectFill('black');
     setLineColor('white');
-    setDropShadow('none');
+    setIsHovered(true);
   };
   const handleMouseLeave = () => {
     setRectFill('white');
     setLineColor('black');
-    setDropShadow('url(#filter0_d)');
+    setIsHovered(false);
   };
 
   // ★ only this controls the arrow size; the rect stays 36×36 always
@@ -348,20 +349,29 @@ export function ForwardArrowIcon() {
       xmlns="http://www.w3.org/2000/svg"
     >
       <defs>
-        <filter id="filter0_d" x="-10%" y="-10%" width="120%" height="120%" filterUnits="objectBoundingBox">
-          <feDropShadow dx="-4" dy="4" stdDeviation="0" floodColor="#000" floodOpacity="1" />
+        <filter id={shadowId} x="0" y="0" width="52" height="52" filterUnits="userSpaceOnUse">
+          <feDropShadow in="SourceGraphic" dx="-1" dy="1" stdDeviation="0.25" floodColor="#000" floodOpacity="1" result="step1" />
+          <feDropShadow in="SourceGraphic" dx="-2" dy="2" stdDeviation="0.25" floodColor="#000" floodOpacity="1" result="step2" />
+          <feDropShadow in="SourceGraphic" dx="-3" dy="3" stdDeviation="0.25" floodColor="#000" floodOpacity="1" result="step3" />
+          <feDropShadow in="SourceGraphic" dx="-4" dy="4" stdDeviation="0.25" floodColor="#000" floodOpacity="1" result="step4" />
+          <feMerge>
+            <feMergeNode in="step4" />
+            <feMergeNode in="step3" />
+            <feMergeNode in="step2" />
+            <feMergeNode in="step1" />
+          </feMerge>
         </filter>
       </defs>
 
-      <g filter={dropShadow}>
+      <g filter={isHovered ? undefined : `url(#${shadowId})`}>
         {/* This stays fixed at 36×36 */}
         <rect
           x="5"
           y="1"
           width="36"
           height="36"
-          rx="10"
-          ry="10"
+          rx="12"
+          ry="12"
           fill={rectFill}
           stroke="black"
         />

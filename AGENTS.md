@@ -40,10 +40,11 @@ There is no root package workspace. Run npm commands from the relevant `back_end
 The UI follows a **neo-brutalist / cartoon-card** aesthetic:
 
 - **Black 1 px borders** + **`-4px 4px black` box-shadows** on all interactive surfaces (buttons, cards, inputs, textareas, dropdowns).
+- Use the shared `--surface-shadow` / `--surface-shadow-hover` tokens in `App.css` for connected, subtly antialiased shadow edges. Error variants use `--surface-shadow-error` / `--surface-shadow-error-hover`. Keep shadow paint space inside scroll containers; SVG filters need explicit bounds and unique IDs. Stripe iframe styles mirror the token values because they cannot inherit page CSS.
 - Shadows reduce to `-2px 2px` on hover and disappear entirely on focus/active, giving a "press-in" feel.
-- **20 px border-radius** is the default for most elements (cards, pills, inputs). Smaller radii (10–12 px) are used on icon buttons and internal containers.
+- **24 px border-radius** is the default for most elements (cards, pills, inputs), increased 20% from 20 px. Smaller radii (12–14.4 px) are used on icon buttons and internal containers; existing circles and fully rounded pills stay unchanged.
 - Background is white; primary accent is `#D2A478` (warm tan/gold, used for selected states and progress). Secondary accent is `#57A15E` (green, used for completion/success). Error/destructive color is `rgb(153, 66, 66)`.
-- Typography is `sans-serif` with `font-weight: lighter` for body/heading text — keeps the overall feel airy.
+- Typography is `sans-serif` with regular `font-weight: 400` for headings and titles, and `font-weight: lighter` for body text.
 
 ### CSS architecture
 
